@@ -259,6 +259,9 @@ describeWithDatabase(
         customAttributeValues: {}
       }).expect(400);
       await assignExecutor(secondExecutor);
+      await project.update({
+        taskPermissions: { assignee: { canEditAttributes: false } }
+      });
       await write(
         'put',
         `/tasks/${task.id}`,
@@ -309,14 +312,37 @@ describeWithDatabase(
       expect((await recovered.reload()).controllerIds).toEqual([owner.id]);
     });
 
-    it('keeps custom attribute values restricted by default', async (): Promise<void> => {
-      await assignExecutor(outsider);
+    it('lets an unassigned member edit another author’s task and move it by default', async (): Promise<void> => {
+      await persist(ProjectMember.build(), {
+        projectId: project.id,
+        userId: outsider.id
+      });
+      await project.update({
+        taskAttributeDefinitions: [
+          { id: 'reviewed', name: 'Проверено', type: TaskAttributeType.Boolean }
+        ]
+      });
+      const target = await persist(BoardColumn.build(), {
+        title: 'Next',
+        boardId: column.boardId
+      });
+
       await write(
         'put',
         `/tasks/${task.id}`,
-        { customAttributeValues: {} },
+        { priority: 'high', customAttributeChanges: { reviewed: true } },
         'date-outsider-token'
-      ).expect(403);
+      ).expect(200);
+      await request(app.getHttpServer())
+        .patch(`/tasks/${task.id}/move`)
+        .auth('date-outsider-token', { type: 'bearer' })
+        .send({ columnId: target.id, order: 0 })
+        .expect(200);
+
+      await task.reload();
+      expect(task.priority).toBe('high');
+      expect(task.customAttributeValues).toEqual({ reviewed: true });
+      expect(task.columnId).toBe(target.id);
     });
 
     it('opens attribute values to a configured executor without granting task management', async (): Promise<void> => {
@@ -369,7 +395,7 @@ describeWithDatabase(
       ).expect(403);
       expect((await task.reload()).title).toBe('Existing task');
       expect(task.controllerIds).toEqual([owner.id]);
-      project.taskPermissions = null;
+      project.taskPermissions = { assignee: { canEditAttributes: false } };
       await project.save();
       await write(
         'put',
@@ -440,7 +466,7 @@ describeWithDatabase(
       ).expect(403);
       expect((await task.reload()).priority).toBe('high');
 
-      project.taskPermissions = null;
+      project.taskPermissions = { assignee: { canEditAttributes: false } };
       await project.save();
       await write(
         'put',
@@ -453,6 +479,9 @@ describeWithDatabase(
 
     it('lets a configured executor attach and detach a parent with the existing hierarchy checks', async (): Promise<void> => {
       await assignExecutor(outsider);
+      await project.update({
+        taskPermissions: { assignee: { canEditAttributes: false } }
+      });
       const parent = await persist(Task.build(), {
         title: 'Parent',
         taskNumber: 2,
@@ -502,7 +531,7 @@ describeWithDatabase(
       ).expect(200);
       expect((await task.reload()).parentTaskId).toBeNull();
       expect(task.controllerIds).toEqual([owner.id]);
-      project.taskPermissions = null;
+      project.taskPermissions = { assignee: { canEditAttributes: false } };
       await project.save();
       await write(
         'put',
@@ -584,6 +613,9 @@ describeWithDatabase(
       await task.reload();
       expect(task.createdById).toBe(owner.id);
       expect(task.controllerIds).toEqual([secondExecutor.id]);
+      await project.update({
+        taskPermissions: { otherMember: { moveFromColumnIds: [] } }
+      });
       await column.update({
         movePermission: ColumnMovePermission.CreatorsOnly
       });
@@ -774,6 +806,9 @@ describeWithDatabase(
     it.each(['task', 'subtask'])(
       'denies an assigned noncreator changing the %s deadline on its own',
       async (kind): Promise<void> => {
+        await project.update({
+          taskPermissions: { assignee: { canEditAttributes: false } }
+        });
         await assignExecutor(outsider);
         const target =
           kind === 'task'
@@ -835,6 +870,9 @@ describeWithDatabase(
     ])(
       'denies executor changes to protected fields, including description and date in the same patch: %p',
       async (protectedPatch): Promise<void> => {
+        await project.update({
+          taskPermissions: { assignee: { canEditAttributes: false } }
+        });
         await assignExecutor(outsider);
         const before = task.toJSON();
         await request(app.getHttpServer())
@@ -987,6 +1025,9 @@ describeWithDatabase(
     ])(
       'rejects a member description patch mixed with protected fields: %p',
       async (protectedPatch): Promise<void> => {
+        await project.update({
+          taskPermissions: { otherMember: { canEditAttributes: false } }
+        });
         await persist(ProjectMember.build(), {
           projectId: project.id,
           userId: outsider.id
@@ -1037,6 +1078,9 @@ describeWithDatabase(
     });
 
     it('allows description editing in a child without inheriting start-date permission from its parent', async (): Promise<void> => {
+      await project.update({
+        taskPermissions: { otherMember: { canEditAttributes: false } }
+      });
       await assignExecutor(outsider);
       const child = await persist(Task.build(), {
         title: 'Child task',
@@ -1149,10 +1193,13 @@ describeWithDatabase(
       }).expect(403);
       await write('put', `/tasks/${task.id}`, {
         dueDate: '2026-10-24T00:00:00Z'
-      }).expect(403);
+      }).expect(200);
     });
 
     it('rejects an unassigned participant and a removed executor without changing date/history', async (): Promise<void> => {
+      await project.update({
+        taskPermissions: { otherMember: { canEditAttributes: false } }
+      });
       await assignExecutor(outsider);
       await TaskAssignee.destroy({
         where: { taskId: task.id, userId: outsider.id }
@@ -1521,7 +1568,8 @@ describeWithDatabase(
       await project.update({
         taskPermissions: {
           assignee: { moveFromColumnIds: [column.id], moveToColumnIds: [] },
-          responsible: { moveFromColumnIds: [], moveToColumnIds: [archive.id] }
+          responsible: { moveFromColumnIds: [], moveToColumnIds: [archive.id] },
+          otherMember: { moveToColumnIds: [] }
         }
       });
       await movement('date-outsider-token').expect(403);
@@ -1720,7 +1768,7 @@ describeWithDatabase(
 
       const allowingTarget = {
         ...targetRules,
-        assignee: { moveToColumnIds: [target.id] }
+        assignee: { moveToColumnIds: [target.id], canEditAttributes: false }
       };
       await project.update({
         taskPermissions: {
@@ -1771,11 +1819,11 @@ describeWithDatabase(
         canEditAttributes: true
       };
 
-      await move().expect(403);
-      await write('put', taskPath, { priority: 'high' }, token).expect(403);
-
       await project.update({
-        taskPermissions: { otherMember, boards: [{ boardId: board.id }] }
+        taskPermissions: {
+          otherMember,
+          boards: [{ boardId: board.id, otherMember: { moveToColumnIds: [] } }]
+        }
       });
       await write('put', taskPath, { priority: 'high' }, token).expect(200);
       await write('put', taskPath, { title: 'Restricted' }, token).expect(403);
@@ -1787,7 +1835,10 @@ describeWithDatabase(
           boards: [
             {
               boardId: board.id,
-              otherMember: { moveToColumnIds: [target.id] }
+              otherMember: {
+                moveToColumnIds: [target.id],
+                canEditAttributes: false
+              }
             }
           ]
         }
@@ -1797,7 +1848,9 @@ describeWithDatabase(
       expect((await task.reload()).columnId).toBe(target.id);
       await write('put', taskPath, { priority: 'low' }, token).expect(403);
 
-      await project.update({ taskPermissions: { otherMember } });
+      await project.update({
+        taskPermissions: { otherMember, assignee: { canEditAttributes: false } }
+      });
       await write('put', taskPath, { priority: 'low' }, token).expect(200);
       await persist(TaskAssignee.build(), {
         taskId: task.id,
@@ -1822,6 +1875,9 @@ describeWithDatabase(
     });
     it('checks roles for every task moved between boards, including subtasks', async (): Promise<void> => {
       await assignExecutor(outsider);
+      await project.update({
+        taskPermissions: { otherMember: { moveFromColumnIds: [] } }
+      });
       await task.update({ responsibleIds: [outsider.id] });
       const child = await persist(Task.build(), {
         title: 'Independent child control',
