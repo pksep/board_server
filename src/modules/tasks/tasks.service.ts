@@ -813,8 +813,7 @@ export class TasksService {
            hasExecutor
              ? `AND EXISTS (SELECT 1 FROM project_members executor_member
                   WHERE executor_member.project_id = project.id
-                    AND executor_member.user_id = executor.id)
-                AND (col.status IS NULL OR col.status NOT IN ('completed', 'in_review', 'archived'))`
+                    AND executor_member.user_id = executor.id)`
              : ''
          }
          AND ${
@@ -862,6 +861,7 @@ export class TasksService {
          task.time_norm_minutes AS "timeNormMinutes",
          COALESCE(COALESCE(production_planning.start_date, task.start_date) < :debtBefore, false) AS "isDebt"
        ${this.personalTaskSource({ scope: 'assigned' }, true, !query.erpUserIds)}
+         AND (col.status IS NULL OR col.status NOT IN ('completed', 'in_review', 'archived'))
          ${
            query.onlyProductionProjects
              ? 'AND project.show_in_production = true'
