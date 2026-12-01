@@ -430,7 +430,7 @@ describeWithDatabase('Gantt API with isolated PostgreSQL', () => {
     });
   });
 
-  it('excludes finished and archived columns only from ERP executor tasks before pagination', async (): Promise<void> => {
+  it('keeps assigned ERP tasks and pagination after moving to any column', async (): Promise<void> => {
     const erpUserId = 850000 + project.id;
     await outsider.update({ erpId: String(erpUserId) });
     await persist(ProjectMember.build(), {
@@ -448,42 +448,41 @@ describeWithDatabase('Gantt API with isolated PostgreSQL', () => {
       }
     });
 
-    // Самые ранние задачи не должны занимать первую страницу активных назначений.
-    await columns[0].update({ status: 'completed' });
-    const completed = await service.getPersonalTasks(
-      owner.id,
-      { scope: 'assigned', limit: 1 },
-      String(erpUserId)
-    );
-    expect(completed.items.map(item => item.task.id)).toEqual([roots[1].id]);
-    expect(completed.hasMore).toBe(false);
-    const personal = await service.getPersonalTasks(outsider.id, {
-      scope: 'assigned'
-    });
-    expect(personal.items.map(item => item.task.id)).toContain(roots[0].id);
+    /** Читает страницу назначений через HTTP. */
+    const readExecutorPage = async (offset = 0): Promise<PersonalTaskPage> => {
+      const result = await request(app.getHttpServer())
+        .get('/tasks/by-executor')
+        .query({ erpUserId, limit: 1, offset })
+        .auth('gantt-owner-token', { type: 'bearer' })
+        .expect(200);
 
-    await columns[0].update({ status: 'archived' });
-    const archived = await service.getPersonalTasks(
-      owner.id,
-      { scope: 'assigned' },
-      String(erpUserId)
-    );
-    expect(archived.items.map(item => item.task.id)).toEqual([roots[1].id]);
+      return result.body as PersonalTaskPage;
+    };
 
-    // Снятие статуса возвращает задачу с её настоящей связью и нормой времени.
-    await columns[0].update({ status: null });
-    const active = await service.getPersonalTasks(
-      owner.id,
-      { scope: 'assigned' },
-      String(erpUserId)
-    );
-    expect(active.items[0].task.timeNormMinutes).toBe(90);
-    expect(active.items[0].task.linkedEntity).toEqual({
-      type: 'detal',
-      id: 17,
-      name: 'Деталь',
-      designation: 'Д-17'
-    });
+    // Legacy-статусы не меняют назначение, ссылку на деталь и норму.
+    for (const status of ['completed', 'in_review', 'archived', null]) {
+      await sequelize.query(
+        'UPDATE board_columns SET status = :status WHERE id = :id',
+        { replacements: { status, id: columns[2].id } }
+      );
+      await roots[0].update({ columnId: columns[2].id });
+      const firstPage = await readExecutorPage();
+
+      expect(firstPage.hasMore).toBe(true);
+      expect(firstPage.items.map(item => item.task.id)).toEqual([roots[0].id]);
+      expect(firstPage.items[0].task).toMatchObject({
+        timeNormMinutes: 90,
+        linkedEntity: { type: 'detal', id: 17, designation: 'Д-17' }
+      });
+      expect(
+        (await readExecutorPage(1)).items.map(item => item.task.id)
+      ).toEqual([roots[1].id]);
+    }
+
+    await roots[0].destroy();
+    expect((await readExecutorPage()).items.map(item => item.task.id)).toEqual([
+      roots[1].id
+    ]);
 
     // Следующий тест меняет ERP ID того же пользователя: убираем участие в старом проекте.
     await ProjectMember.destroy({
