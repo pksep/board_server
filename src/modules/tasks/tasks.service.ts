@@ -174,7 +174,7 @@ export class TasksService {
       `SELECT task.id AS "taskId", task.title, task.time_norm_minutes AS "timeNormMinutes",
          task.due_date AS "dueDate", task.start_date AS "startDate",
          task.start_date_revision AS "startDateRevision"
-       ${this.personalTaskSource({ scope: 'assigned' }, true, false, true)}
+       ${this.personalTaskSource({ scope: 'assigned' }, true)}
        AND ${this.productionInProgress()}
        ${includeAssigned ? '' : 'AND task.id IN (:taskIds)'}
        AND task.time_norm_minutes > 0 ORDER BY task.id`,
@@ -192,7 +192,7 @@ export class TasksService {
   async getProductionQueueResourceIds(): Promise<number[]> {
     const rows = await this.sequelize.query<{ resourceId: number }>(
       `SELECT DISTINCT executor.erp_id::int AS "resourceId"
-       ${this.personalTaskSource({ scope: 'assigned' }, true, true, true)}
+       ${this.personalTaskSource({ scope: 'assigned' }, true, true)}
        AND ${this.productionInProgress()}
        AND task.time_norm_minutes > 0 ORDER BY "resourceId"`,
       {
@@ -762,18 +762,19 @@ export class TasksService {
   }
 
   /** Выбранные колонки определяют работу в ПЗ. Без выбора действует статус доски. */
-  private productionInProgress(): string {
+  private productionInProgress(
+    defaultCondition = "col.status IS NOT DISTINCT FROM 'in_progress'"
+  ): string {
     return `(CASE WHEN project.show_in_production AND cardinality(project.production_in_progress_column_ids) > 0
       THEN col.id = ANY(project.production_in_progress_column_ids)
-      ELSE col.status IS NOT DISTINCT FROM 'in_progress' END)`;
+      ELSE ${defaultCondition} END)`;
   }
 
   /** Общие назначения и архивы; планирование не ограничивается проектами читателя. */
   private personalTaskSource(
     query: PersonalTaskQueryDto,
     hasExecutor = false,
-    allExecutors = false,
-    useProductionColumns = false
+    allExecutors = false
   ): string {
     // В ERP и Board разные PK: сопоставляем только подтверждённый erp_id.
     const executorSource = allExecutors
@@ -821,9 +822,7 @@ export class TasksService {
            hasExecutor
              ? `AND EXISTS (SELECT 1 FROM project_members executor_member
                   WHERE executor_member.project_id = project.id
-                    AND executor_member.user_id = executor.id)
-                AND (col.status IS NULL OR col.status NOT IN ('completed', 'in_review', 'archived')
-                  ${useProductionColumns ? `OR ${this.productionInProgress()}` : ''})`
+                    AND executor_member.user_id = executor.id)`
              : ''
          }
          AND ${
@@ -861,6 +860,11 @@ export class TasksService {
     }
 
     const executorErpIds = [...new Set(query.erpUserIds ?? [])].map(String);
+    const activeColumn =
+      "(col.status IS NULL OR col.status NOT IN ('completed', 'in_review', 'archived'))";
+    const workloadColumn = query.onlyProductionProjects
+      ? `project.show_in_production AND ${this.productionInProgress(activeColumn)}`
+      : activeColumn;
 
     // EXISTS в общей выборке не удваивает норму при повторном назначении.
     // Отбираем начало ИЛИ готовность: клиент относит полную норму к каждому дню.
@@ -870,12 +874,8 @@ export class TasksService {
          COALESCE(production_planning.start_date, task.start_date) AS "startDate", task.due_date AS "dueDate",
          task.time_norm_minutes AS "timeNormMinutes",
          COALESCE(COALESCE(production_planning.start_date, task.start_date) < :debtBefore, false) AS "isDebt"
-       ${this.personalTaskSource({ scope: 'assigned' }, true, !query.erpUserIds, query.onlyProductionProjects)}
-         ${
-           query.onlyProductionProjects
-             ? `AND project.show_in_production AND (cardinality(project.production_in_progress_column_ids) = 0 OR ${this.productionInProgress()})`
-             : ''
-         }
+       ${this.personalTaskSource({ scope: 'assigned' }, true, !query.erpUserIds)}
+         AND ${workloadColumn}
          AND ((COALESCE(production_planning.start_date, task.start_date) >= :start AND COALESCE(production_planning.start_date, task.start_date) < :end)
            OR (task.due_date >= :start AND task.due_date < :end)
            OR COALESCE(production_planning.start_date, task.start_date) < :debtBefore)
@@ -959,7 +959,7 @@ export class TasksService {
            ) AS "displayContext"`
                : ''
            }
-         ${this.personalTaskSource(query, !!executorErpId, false, !!executorErpId)}
+         ${this.personalTaskSource(query, !!executorErpId)}
          ORDER BY ${dateColumn} ${direction} NULLS LAST, task.id ASC
          LIMIT :limit OFFSET :offset
        ), subtask_counts AS (
@@ -1014,7 +1014,7 @@ export class TasksService {
       const [count] =
         offset > 0
           ? await this.sequelize.query<{ total: number }>(
-              `SELECT COUNT(*)::int AS total ${this.personalTaskSource(query, !!executorErpId, false, !!executorErpId)}`,
+              `SELECT COUNT(*)::int AS total ${this.personalTaskSource(query, !!executorErpId)}`,
               {
                 replacements: {
                   userId,
