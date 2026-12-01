@@ -5,10 +5,13 @@ import { ActivityHistoryQueryDto } from './activity-history-query.dto';
 
 /** Режим и курсор новых действий расширяют существующую пагинацию истории. */
 export class TaskActivityQueryDto extends ActivityHistoryQueryDto {
-  @ApiPropertyOptional({ enum: ['mine', 'all'], default: 'mine' })
+  @ApiPropertyOptional({
+    enum: ['mine', 'all', 'notifications'],
+    default: 'mine'
+  })
   @IsOptional()
-  @IsIn(['mine', 'all'])
-  scope?: 'mine' | 'all' = 'mine';
+  @IsIn(['mine', 'all', 'notifications'])
+  scope?: 'mine' | 'all' | 'notifications' = 'mine';
 
   @ApiPropertyOptional({ description: 'Получить новые события после этого ID' })
   @IsOptional()

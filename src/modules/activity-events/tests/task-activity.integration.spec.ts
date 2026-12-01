@@ -6,6 +6,8 @@ import {
 import { APP_GUARD } from '@nestjs/core';
 import { JwtService } from '@nestjs/jwt';
 import { getModelToken } from '@nestjs/sequelize';
+import { AmqpConnection } from '@golevelup/nestjs-rabbitmq';
+import { TaskCommentConsumer } from '../task-comment.consumer';
 import { Test } from '@nestjs/testing';
 import { Attributes, Model } from 'sequelize';
 import { Sequelize } from 'sequelize-typescript';
@@ -75,6 +77,7 @@ describeWithDatabase(
     let task: Task;
     let activity: ActivityEventsService;
     let sequence = 0;
+    const prefs = jest.fn();
     const ws = {
       emitTaskCreated: jest.fn(),
       emitTaskUpdated: jest.fn(),
@@ -128,8 +131,9 @@ describeWithDatabase(
       });
       await sequelize.sync();
       [owner, first, second, outsider] = await Promise.all(
-        ['owner', 'first', 'second', 'outsider'].map(label =>
+        ['owner', 'first', 'second', 'outsider'].map((label, index) =>
           persist(User.build(), {
+            erpId: String(98300 + index),
             login: `Activity ${label}`,
             initial: `Activity ${label}`,
             serviceNumber: `activity-${label}`
@@ -147,6 +151,8 @@ describeWithDatabase(
           ProjectAccessService,
           ActivityEventsService,
           TaskActivityService,
+          TaskCommentConsumer,
+          { provide: AmqpConnection, useValue: { request: prefs } },
           ...models.map(model => ({
             provide: getModelToken(model),
             useValue: model
@@ -178,6 +184,7 @@ describeWithDatabase(
               toUserPayload: (user: User): IUserDataToken => ({
                 id: user.id,
                 login: user.login,
+                erpId: user.erpId,
                 serviceNumber: user.serviceNumber
               })
             }
@@ -241,6 +248,61 @@ describeWithDatabase(
     afterAll(async (): Promise<void> => {
       await app?.close();
       await sequelize?.close();
+    });
+
+    it('проверяет подписку, тип события, ответственного, доступ и повторную доставку комментария', async (): Promise<void> => {
+      const scope = '?scope=notifications';
+      const since = '2020-01-01T00:00:00Z';
+      prefs.mockResolvedValue({});
+      await http(owner)
+        .put(`/tasks/${task.id}`)
+        .send({ responsibleIds: [second.id] })
+        .expect(200);
+      expect((await feed(second, scope)).items).toEqual([]);
+      prefs.mockResolvedValue({
+        assigned: since,
+        moved: since,
+        commented: since
+      });
+      expect(
+        (await feed(second, scope)).items.map(item => item.notificationKind)
+      ).toEqual(['assigned']);
+      expect(prefs).toHaveBeenCalledWith(
+        expect.objectContaining({ payload: { userId: Number(second.erpId) } })
+      );
+      expect((await feed(first, scope)).items).toEqual([]);
+
+      await http(owner)
+        .patch(`/tasks/${task.id}/move`)
+        .send({ columnId: otherColumn.id, order: 0 })
+        .expect(200);
+      const consumer = app.get(TaskCommentConsumer);
+      const message = {
+        taskId: task.id,
+        commentId: 'comment-1',
+        authorErpId: Number(owner.erpId),
+        createdAt: new Date().toISOString()
+      };
+      await Promise.all([consumer.record(message), consumer.record(message)]);
+      await consumer.record({
+        ...message,
+        commentId: 'own-comment',
+        authorErpId: Number(second.erpId)
+      });
+      expect(
+        (await feed(second, scope)).items.map(item => item.notificationKind)
+      ).toEqual(['commented', 'moved', 'assigned']);
+      prefs.mockResolvedValue({
+        moved: since,
+        commented: '2099-01-01T00:00:00Z'
+      });
+      expect(
+        (await feed(second, scope)).items.map(item => item.notificationKind)
+      ).toEqual(['moved']);
+      await ProjectMember.destroy({
+        where: { projectId: project.id, userId: second.id }
+      });
+      expect((await feed(second, scope)).items).toEqual([]);
     });
 
     it('shares the canonical history, actor and snapshot with assignees only', async (): Promise<void> => {

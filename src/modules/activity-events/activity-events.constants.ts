@@ -9,5 +9,6 @@ export enum ActivityActionType {
   Created = 'created',
   Updated = 'updated',
   Moved = 'moved',
+  Commented = 'commented',
   Deleted = 'deleted'
 }

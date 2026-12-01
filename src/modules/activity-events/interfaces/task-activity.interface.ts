@@ -6,6 +6,7 @@ import { ActivityChange, ActivityEventPage } from './activity-event.interface';
 
 export interface TaskActivityPage extends ActivityEventPage<TaskActivityItem> {
   accessibleProjectIds: number[];
+  notificationSince?: Record<string, string>;
 }
 
 export interface TaskActivityReadResult {
@@ -30,6 +31,7 @@ export interface TaskActivityItem {
   createdAt: Date;
   readAt: Date | null;
   isRecipient: boolean;
+  notificationKind?: string;
   taskId: number;
   taskProjectId: number;
   taskTitle: string;

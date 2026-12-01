@@ -61,7 +61,11 @@ describe('ActivityEventsService', () => {
     expect(repository.sequelize.query.mock.calls[0][1]).toEqual(
       expect.objectContaining({
         transaction,
-        replacements: { eventId: 12, taskId: 42, additionalIds: [1, 2] }
+        replacements: expect.objectContaining({
+          eventId: 12,
+          taskId: 42,
+          additionalIds: [1, 2]
+        })
       })
     );
     expect(ws.emitTaskActivityChanged).not.toHaveBeenCalled();

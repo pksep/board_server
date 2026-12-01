@@ -1,7 +1,10 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { InjectModel } from '@nestjs/sequelize';
 import { Op, QueryTypes } from 'sequelize';
-import { ActivityEntityType } from './activity-events.constants';
+import {
+  ActivityActionType,
+  ActivityEntityType
+} from './activity-events.constants';
 import { WsGateway } from '../ws/ws.gateway';
 import { User } from '../users/model/users.model';
 import {
@@ -51,18 +54,51 @@ export class ActivityEventsService {
         ].filter((id): id is number => Number.isSafeInteger(id) && id > 0)
       )
     ];
+    const responsible = event.changes?.find(
+      change => change.field === 'responsibleIds'
+    );
+    const previous = Array.isArray(responsible?.before)
+      ? responsible.before
+      : [];
+    const newlyResponsible = Array.isArray(responsible?.after)
+      ? responsible.after.filter(
+          (id): id is number =>
+            Number.isSafeInteger(id) && !previous.includes(id)
+        )
+      : [];
+    const moved =
+      event.metadata?.direction !== 'out' &&
+      event.changes?.some(change =>
+        ['columnId', 'boardId'].includes(change.field)
+      ) &&
+      event.actionType !== ActivityActionType.Created;
+    const kind =
+      event.actionType === ActivityActionType.Commented
+        ? 'commented'
+        : moved
+          ? 'moved'
+          : null;
+
     const sequelize = this.activityEventRepository.sequelize;
     if (!sequelize) throw new Error('Activity repository is not initialized');
 
     // Бывший исполнитель получает передачу задачи, но не её последующие изменения.
     const recipients = await sequelize.query<{ userId: number }>(
       `
-      INSERT INTO activity_event_recipients (event_id, user_id)
-      SELECT :eventId, user_id FROM (
+      WITH history AS (
         SELECT user_id FROM task_assignees WHERE task_id = :taskId
         UNION
         SELECT id AS user_id FROM users WHERE id IN (:additionalIds)
-      ) assignments
+      ), responsible AS (
+        SELECT unnest(responsible_ids) AS user_id FROM tasks WHERE id = :taskId
+      )
+      INSERT INTO activity_event_recipients (event_id, user_id, history_visible, notification_kind)
+      SELECT :eventId, user_id, history.user_id IS NOT NULL,
+        CASE WHEN user_id = :actorId THEN NULL
+          WHEN user_id IN (:newlyResponsible) THEN 'assigned'
+          WHEN responsible.user_id IS NOT NULL THEN CAST(:kind AS text) END
+      FROM history FULL JOIN responsible USING (user_id)
+      WHERE history.user_id IS NOT NULL OR (user_id <> :actorId AND (user_id IN (:newlyResponsible) OR CAST(:kind AS text) IS NOT NULL))
       ON CONFLICT DO NOTHING
       RETURNING user_id AS "userId"
     `,
@@ -72,6 +108,9 @@ export class ActivityEventsService {
         replacements: {
           eventId: activity.id,
           taskId: Number(event.entityId),
+          actorId: event.actorUserId ?? -1,
+          newlyResponsible: newlyResponsible.length ? newlyResponsible : [-1],
+          kind,
           additionalIds: additionalIds.length ? additionalIds : [-1]
         }
       }
