@@ -90,7 +90,7 @@ export class ActivityEventsService {
         UNION
         SELECT id AS user_id FROM users WHERE id IN (:additionalIds)
       ), responsible AS (
-        SELECT unnest(responsible_ids) AS user_id FROM tasks WHERE id = :taskId
+        SELECT u.id AS user_id FROM tasks t JOIN users u ON u.id = ANY(t.responsible_ids) WHERE t.id = :taskId
       )
       INSERT INTO activity_event_recipients (event_id, user_id, history_visible, notification_kind)
       SELECT :eventId, user_id, history.user_id IS NOT NULL,

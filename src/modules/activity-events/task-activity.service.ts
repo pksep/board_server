@@ -91,6 +91,16 @@ export class TaskActivityService {
       }
     }
 
+    // Без подписок личная доставка пуста независимо от размера истории проекта.
+    if (notificationSince && Object.keys(notificationSince).length === 0) {
+      return {
+        items: [],
+        nextCursor: null,
+        accessibleProjectIds: [],
+        notificationSince
+      };
+    }
+
     const items = await this.sequelize.query<TaskActivityItem>(
       `
       ${ACCESSIBLE_PROJECTS}
@@ -113,7 +123,8 @@ export class TaskActivityService {
         ${query.scope === 'mine' || !query.scope ? 'AND r.history_visible' : ''}
         ${
           notifications
-            ? `AND (CAST(:preferences AS jsonb)->>r.notification_kind)::timestamptz
+            ? `AND r.user_id = :userId AND r.notification_kind IS NOT NULL
+          AND (CAST(:preferences AS jsonb)->>r.notification_kind)::timestamptz
           <= COALESCE((e.metadata->>'commentCreatedAt')::timestamptz, e."createdAt")`
             : ''
         }
