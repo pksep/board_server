@@ -16,6 +16,7 @@ export interface ExecutorTaskDisplayContext {
 }
 
 export interface PersonalTaskLocation {
+  isProductionInProgress?: boolean;
   total: number;
   subtasksTotal: number;
   subtasksCompleted: number;
@@ -36,6 +37,7 @@ export interface PersonalTaskSubtaskCounter {
 }
 
 export interface PersonalTaskItem {
+  isProductionInProgress?: boolean;
   task: Task;
   projectId: number;
   projectPrefix: string;

@@ -18,6 +18,7 @@ import type { IProjectProductionMigration } from './interface/project-production
 
 const migration: IProjectProductionMigration = require('../../../../migrations/2026/16.11.2026/20261116120000-add-project-show-in-production');
 const databaseUrl = process.env.BOARD_ARCHIVE_TEST_DATABASE_URL;
+const productionColumnsMigration: IProjectProductionMigration = require('../../../../migrations/2026/01.12.2026/20261201120000-add-production-in-progress-columns');
 const describeWithDatabase = databaseUrl ? describe : describe.skip;
 
 /** Записывает данные только в собственную тестовую базу через настоящие модели. */
@@ -90,6 +91,15 @@ describeWithDatabase(
         .getQueryInterface()
         .removeColumn('projects', 'show_in_production');
       await migration.up(database.getQueryInterface(), DataTypes);
+      await productionColumnsMigration.down(database.getQueryInterface());
+      await productionColumnsMigration.up(
+        database.getQueryInterface(),
+        DataTypes
+      );
+      await productionColumnsMigration.up(
+        database.getQueryInterface(),
+        DataTypes
+      );
       service = new ProjectsService(
         Project,
         ProjectMember,
@@ -112,6 +122,10 @@ describeWithDatabase(
         owner.id
       );
       expect(created.showInProduction).toBe(false);
+      expect(created.productionInProgressColumnIds).toEqual([]);
+      expect(
+        (await legacyProject.reload()).productionInProgressColumnIds
+      ).toEqual([]);
     });
 
     it('persists explicit true in creation and both values in updates', async (): Promise<void> => {
@@ -202,6 +216,23 @@ describeWithDatabase(
         otherMember: { moveFromColumnIds: [column.id], moveToColumnIds: null },
         createRules: [{ userIds: [member.id], columnIds: [column.id] }]
       };
+      await service.update(
+        { id: enabledProjectId, productionInProgressColumnIds: [column.id] },
+        owner.id
+      );
+      await expect(
+        service.update(
+          {
+            id: enabledProjectId,
+            productionInProgressColumnIds: [foreignColumn.id]
+          },
+          owner.id
+        )
+      ).rejects.toMatchObject({ status: 400 });
+      expect(
+        (await service.getById(enabledProjectId, member.id))
+          .productionInProgressColumnIds
+      ).toEqual([column.id]);
       await expect(
         service.update({ id: enabledProjectId, taskPermissions }, member.id)
       ).rejects.toMatchObject({ status: 403 });
