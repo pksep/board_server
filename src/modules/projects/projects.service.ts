@@ -152,6 +152,8 @@ export class ProjectsService {
           description: dto.description || '',
           attributesOwnerOnly: dto.attributesOwnerOnly ?? true,
           showInProduction: dto.showInProduction ?? false,
+          productionInProgressColumnIds:
+            dto.productionInProgressColumnIds ?? [],
           taskPermissions: dto.taskPermissions ?? null,
           taskAttributeDefinitions: this.normalizeTaskAttributeDefinitions(
             dto.taskAttributeDefinitions
@@ -169,7 +171,8 @@ export class ProjectsService {
         project.id,
         dto.taskPermissions,
         memberIds,
-        transaction
+        transaction,
+        dto.productionInProgressColumnIds
       );
       const nextOrderByMemberId = await this.getNextMemberOrders(
         memberIds,
@@ -219,12 +222,19 @@ export class ProjectsService {
       if (dto.showInProduction !== undefined) {
         project.showInProduction = dto.showInProduction;
       }
+      if (dto.productionInProgressColumnIds !== undefined) {
+        project.productionInProgressColumnIds =
+          dto.productionInProgressColumnIds ?? [];
+      }
       if (dto.taskAttributeDefinitions !== undefined) {
         project.taskAttributeDefinitions =
           this.normalizeTaskAttributeDefinitions(dto.taskAttributeDefinitions);
       }
 
-      if (dto.taskPermissions !== undefined) {
+      if (
+        dto.taskPermissions !== undefined ||
+        dto.productionInProgressColumnIds?.length
+      ) {
         const memberIds = dto.membersIds
           ? [...new Set([userId, ...dto.membersIds])]
           : [
@@ -238,8 +248,11 @@ export class ProjectsService {
           dto.id,
           dto.taskPermissions,
           memberIds,
-          transaction
+          transaction,
+          dto.productionInProgressColumnIds
         );
+      }
+      if (dto.taskPermissions !== undefined) {
         project.taskPermissions = dto.taskPermissions;
       } else if (dto.membersIds && project.taskPermissions) {
         const remaining = new Set([userId, ...dto.membersIds]);
@@ -314,11 +327,12 @@ export class ProjectsService {
     projectId: number,
     permissions: ProjectTaskPermissions | null | undefined,
     memberIds: number[],
-    transaction: Transaction
+    transaction: Transaction,
+    productionColumnIds: number[] = []
   ): Promise<void> {
-    if (!permissions) return;
+    if (!permissions && !productionColumnIds?.length) return;
 
-    const boards = permissions.boards ?? [];
+    const boards = permissions?.boards ?? [];
     const boardIds = boards.filter(Boolean).map(board => board.boardId);
 
     if (
@@ -390,7 +404,12 @@ export class ProjectsService {
         ...(scope.createRules ?? []).flatMap(rule => rule.columnIds)
       ]
     }));
-    const columnIds = [...new Set(scopeColumns.flatMap(scope => scope.ids))];
+    const columnIds = [
+      ...new Set([
+        ...scopeColumns.flatMap(scope => scope.ids),
+        ...(productionColumnIds ?? [])
+      ])
+    ];
     if (!columnIds.length) return;
 
     // Архивные колонки сохраняют принадлежность проекту; задачи в них всё равно нельзя создать до восстановления.

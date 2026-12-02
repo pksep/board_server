@@ -50,7 +50,7 @@ export function restrictTaskPermissionMembers(
     : project;
 }
 
-/** Участнику без роли перенос нужно разрешить явно для каждого направления. */
+/** Без списка колонок направление открыто для любой роли участника. */
 export function canMoveProjectTask(
   permissions: TaskPermissionRules | null | undefined,
   roles: ProjectTaskRole[],
@@ -60,9 +60,7 @@ export function canMoveProjectTask(
   return roles.some(role => {
     const columns = permissions?.[role]?.[direction];
 
-    if (columns === undefined) return role !== 'otherMember';
-
-    return columns === null || columns.includes(columnId);
+    return columns == null || columns.includes(columnId);
   });
 }
 
@@ -71,9 +69,7 @@ export function canEditProjectTaskAttributes(
   permissions: TaskPermissionRules | null | undefined,
   roles: ProjectTaskRole[]
 ): boolean {
-  return roles.some(
-    role => permissions?.[role]?.canEditAttributes ?? role === 'controller'
-  );
+  return roles.some(role => permissions?.[role]?.canEditAttributes !== false);
 }
 
 /** Новый список действует на всю область; старые правила продолжают работать до замены. */

@@ -1,5 +1,5 @@
 export interface ProjectTaskRoleRule {
-  /** null разрешает все колонки. Для участника без роли отсутствие поля запрещает перенос. */
+  /** Без списка доступны все колонки. Пустой список запрещает перенос. */
   moveToColumnIds?: number[] | null;
   moveFromColumnIds?: number[] | null;
   canEditAttributes?: boolean | null;

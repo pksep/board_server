@@ -43,6 +43,15 @@ export class Project extends Model<Project> {
   })
   showInProduction: boolean;
 
+  @ApiProperty({ type: [Number], default: [] })
+  @Column({
+    type: DataType.ARRAY(DataType.INTEGER),
+    allowNull: false,
+    defaultValue: [],
+    field: 'production_in_progress_column_ids'
+  })
+  productionInProgressColumnIds: number[];
+
   @ApiProperty({ default: true })
   @Column({
     type: DataType.BOOLEAN,

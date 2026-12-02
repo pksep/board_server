@@ -43,6 +43,17 @@ export class ActivityEventRecipient extends Model<ActivityEventRecipient> {
   })
   userId: number;
 
+  @Column({ type: DataType.STRING(16), field: 'notification_kind' })
+  notificationKind: string | null;
+
+  @Column({
+    type: DataType.BOOLEAN,
+    field: 'history_visible',
+    defaultValue: true,
+    allowNull: false
+  })
+  historyVisible: boolean;
+
   @Column({ type: DataType.DATE, field: 'read_at', allowNull: true })
   readAt: Date | null;
 

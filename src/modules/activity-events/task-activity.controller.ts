@@ -21,7 +21,7 @@ export class TaskActivityController {
     @CurrentUser() user: IUserDataToken,
     @Query() query: TaskActivityQueryDto
   ): Promise<ActivityEventPage<TaskActivityItem>> {
-    return this.activity.getFeed(user.id, query);
+    return this.activity.getFeed(user.id, query, Number(user.erpId));
   }
 
   /** Персональные счётчики навигации и карточек проектов. */

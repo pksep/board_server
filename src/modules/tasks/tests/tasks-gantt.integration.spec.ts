@@ -300,6 +300,59 @@ describeWithDatabase('Gantt API with isolated PostgreSQL', () => {
     );
   });
 
+  it('uses the selected project columns for the queue, executor table and production workload', async (): Promise<void> => {
+    const erpUserId = 975000 + project.id;
+    await outsider.update({ erpId: String(erpUserId), ban: false });
+    await persist(ProjectMember.build(), {
+      projectId: project.id,
+      userId: outsider.id
+    });
+    await roots[0].update({ timeNormMinutes: 30 });
+    await roots[1].update({ timeNormMinutes: 90 });
+    await project.update({
+      showInProduction: true,
+      productionInProgressColumnIds: [columns[0].id]
+    });
+
+    const queue = (): ReturnType<TasksService['getProductionQueueWork']> =>
+      service.getProductionQueueWork(erpUserId, [], undefined, true);
+
+    expect((await queue()).map(row => row.taskId)).toEqual([roots[0].id]);
+    expect(await service.getProductionQueueResourceIds()).toContain(erpUserId);
+    const personal = await service.getPersonalTasks(
+      owner.id,
+      { scope: 'assigned' },
+      String(erpUserId)
+    );
+    expect(
+      personal.items.find(row => row.task.id === roots[0].id)
+    ).toMatchObject({
+      columnStatus: ColumnStatus.Queued,
+      isProductionInProgress: true
+    });
+    expect(
+      personal.items.find(row => row.task.id === roots[1].id)
+    ).toMatchObject({
+      columnStatus: ColumnStatus.InProgress,
+      isProductionInProgress: false
+    });
+    const workload = await service.getExecutorWorkload(owner.id, {
+      erpUserIds: [erpUserId],
+      start: '2026-10-01T00:00:00Z',
+      end: '2026-10-05T00:00:00Z',
+      onlyProductionProjects: true
+    });
+    expect(workload.map(row => row.taskId)).toEqual([roots[0].id]);
+
+    await project.update({ productionInProgressColumnIds: [columns[2].id] });
+    expect(await queue()).toEqual([]);
+    expect(await service.getProductionQueueResourceIds()).not.toContain(
+      erpUserId
+    );
+    await project.update({ productionInProgressColumnIds: [] });
+    expect((await queue()).map(row => row.taskId)).toEqual([roots[1].id]);
+  });
+
   it('exposes explicit card start revisions to ERP without treating due-date edits as start edits', async (): Promise<void> => {
     const erpUserId = 980000 + project.id;
     await outsider.update({ erpId: String(erpUserId), ban: false });

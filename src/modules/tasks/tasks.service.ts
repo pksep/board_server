@@ -174,14 +174,14 @@ export class TasksService {
       `SELECT task.id AS "taskId", task.title, task.time_norm_minutes AS "timeNormMinutes",
          task.due_date AS "dueDate", task.start_date AS "startDate",
          task.start_date_revision AS "startDateRevision"
-       ${this.personalTaskSource({ scope: 'assigned', columnStatus: ColumnStatus.InProgress }, true)}
+       ${this.personalTaskSource({ scope: 'assigned' }, true)}
+       AND ${this.productionInProgress()}
        ${includeAssigned ? '' : 'AND task.id IN (:taskIds)'}
        AND task.time_norm_minutes > 0 ORDER BY task.id`,
       {
         replacements: {
           taskIds,
-          executorErpIds: [String(resourceId)],
-          columnStatus: ColumnStatus.InProgress
+          executorErpIds: [String(resourceId)]
         },
         type: QueryTypes.SELECT
       }
@@ -192,10 +192,10 @@ export class TasksService {
   async getProductionQueueResourceIds(): Promise<number[]> {
     const rows = await this.sequelize.query<{ resourceId: number }>(
       `SELECT DISTINCT executor.erp_id::int AS "resourceId"
-       ${this.personalTaskSource({ scope: 'assigned', columnStatus: ColumnStatus.InProgress }, true, true)}
+       ${this.personalTaskSource({ scope: 'assigned' }, true, true)}
+       AND ${this.productionInProgress()}
        AND task.time_norm_minutes > 0 ORDER BY "resourceId"`,
       {
-        replacements: { columnStatus: ColumnStatus.InProgress },
         type: QueryTypes.SELECT
       }
     );
@@ -761,6 +761,15 @@ export class TasksService {
     ))`;
   }
 
+  /** Выбранные колонки определяют работу в ПЗ. Без выбора действует статус доски. */
+  private productionInProgress(
+    defaultCondition = "col.status IS NOT DISTINCT FROM 'in_progress'"
+  ): string {
+    return `(CASE WHEN project.show_in_production AND cardinality(project.production_in_progress_column_ids) > 0
+      THEN col.id = ANY(project.production_in_progress_column_ids)
+      ELSE ${defaultCondition} END)`;
+  }
+
   /** Общие назначения и архивы; планирование не ограничивается проектами читателя. */
   private personalTaskSource(
     query: PersonalTaskQueryDto,
@@ -851,6 +860,11 @@ export class TasksService {
     }
 
     const executorErpIds = [...new Set(query.erpUserIds ?? [])].map(String);
+    const activeColumn =
+      "(col.status IS NULL OR col.status NOT IN ('completed', 'in_review', 'archived'))";
+    const workloadColumn = query.onlyProductionProjects
+      ? `project.show_in_production AND ${this.productionInProgress(activeColumn)}`
+      : activeColumn;
 
     // EXISTS в общей выборке не удваивает норму при повторном назначении.
     // Отбираем начало ИЛИ готовность: клиент относит полную норму к каждому дню.
@@ -861,12 +875,7 @@ export class TasksService {
          task.time_norm_minutes AS "timeNormMinutes",
          COALESCE(COALESCE(production_planning.start_date, task.start_date) < :debtBefore, false) AS "isDebt"
        ${this.personalTaskSource({ scope: 'assigned' }, true, !query.erpUserIds)}
-         AND (col.status IS NULL OR col.status NOT IN ('completed', 'in_review', 'archived'))
-         ${
-           query.onlyProductionProjects
-             ? 'AND project.show_in_production = true'
-             : ''
-         }
+         AND ${workloadColumn}
          AND ((COALESCE(production_planning.start_date, task.start_date) >= :start AND COALESCE(production_planning.start_date, task.start_date) < :end)
            OR (task.due_date >= :start AND task.due_date < :end)
            OR COALESCE(production_planning.start_date, task.start_date) < :debtBefore)
@@ -937,6 +946,7 @@ export class TasksService {
          SELECT task.id, task.parent_task_id AS "parentTaskId",
            project.id AS "projectId", project.prefix AS "projectPrefix",
            project.attributes_owner_only AS "attributesOwnerOnly",
+           ${executorErpId ? `${this.productionInProgress()} AS "isProductionInProgress",` : ''}
            ${executorErpId ? `CASE WHEN ${this.taskProjectReaderAccess()} THEN project.task_permissions ELSE NULL END AS "taskPermissions",` : ''}
            col.status AS "columnStatus", ${dateColumn} AS "sortDate", COUNT(*) OVER()::int AS total,
            ${this.taskProjectReaderAccess()} AS "canReadTask"
@@ -1108,6 +1118,7 @@ export class TasksService {
               ...(executorErpId
                 ? {
                     attributesOwnerOnly: location.attributesOwnerOnly,
+                    isProductionInProgress: location.isProductionInProgress,
                     ...(location.canReadTask
                       ? {
                           taskPermissions: getTaskPermissionsForBoard(

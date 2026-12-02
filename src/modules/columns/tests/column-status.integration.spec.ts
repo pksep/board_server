@@ -389,7 +389,7 @@ describeWithDatabase('Column status API with isolated PostgreSQL', () => {
   });
 
   it.each([false, true])(
-    'keeps unrestricted movement for a participant with executor=%s while protecting fields',
+    'allows attributes and movement by default for a participant with executor=%s while protecting the title',
     async (isExecutor): Promise<void> => {
       await addParticipant();
       const task = await taskIn(column.id);
@@ -410,21 +410,19 @@ describeWithDatabase('Column status API with isolated PostgreSQL', () => {
         .put(`/tasks/${task.id}`)
         .set('x-test-user', String(outsider.id))
         .send({ dueDate: '2026-10-20T00:00:00Z' })
-        .expect(403);
+        .expect(200);
       await request(app.getHttpServer())
         .put(`/tasks/${task.id}`)
         .set('x-test-user', String(outsider.id))
         .send({ startDate: '2026-10-14T00:00:00Z' })
-        .expect(isExecutor ? 200 : 403);
+        .expect(200);
 
       await request(app.getHttpServer())
         .patch(`/tasks/${task.id}/move`)
         .set('x-test-user', String(outsider.id))
         .send({ columnId: target.id, order: 0 })
-        .expect(isExecutor ? 200 : 403);
-      expect((await task.reload()).columnId).toBe(
-        isExecutor ? target.id : column.id
-      );
+        .expect(200);
+      expect((await task.reload()).columnId).toBe(target.id);
     }
   );
 
@@ -488,6 +486,9 @@ describeWithDatabase('Column status API with isolated PostgreSQL', () => {
     const protectedChildColumn = await targetColumn(
       ColumnMovePermission.CreatorsOnly
     );
+    await project.update({
+      taskPermissions: { otherMember: { moveFromColumnIds: [column.id] } }
+    });
     const child = await taskIn(protectedChildColumn.id, outsider.id, root.id);
     const nextBoard = await persist(Board.build(), {
       projectId: project.id,

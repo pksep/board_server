@@ -10,6 +10,7 @@ import {
   ArrayMaxSize,
   ArrayUnique,
   IsInt,
+  Max,
   Min,
   IsBoolean,
   IsObject
@@ -38,6 +39,15 @@ export class CreateProjectDto {
   @IsOptional()
   @IsBoolean()
   showInProduction?: boolean;
+
+  @ApiProperty({ type: [Number], required: false })
+  @IsOptional()
+  @IsArray()
+  @ArrayUnique()
+  @IsInt({ each: true })
+  @Min(1, { each: true })
+  @Max(2147483647, { each: true })
+  productionInProgressColumnIds?: number[];
 
   @ApiProperty({
     default: true,
