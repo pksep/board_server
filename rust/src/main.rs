@@ -1,4 +1,12 @@
 use std::{env, time::Duration};
+mod auth;
+mod browse;
+mod http;
+mod migrations;
+mod planning;
+mod tags;
+mod tasks;
+mod time;
 
 use anyhow::{Context, Result, bail, ensure};
 use futures_util::StreamExt;
@@ -42,31 +50,56 @@ fn reply_properties(request: &BasicProperties) -> BasicProperties {
 }
 
 async fn respond(db: &PgPool, channel: &Channel, request: Delivery) -> Result<()> {
-    if request.routing_key.as_str() != ROUTE
-        || serde_json::from_slice::<serde_json::Value>(&request.data).is_err()
-    {
+    let Ok(body) = serde_json::from_slice::<serde_json::Value>(&request.data) else {
         request
             .reject(BasicRejectOptions { requeue: false })
             .await?;
         return Ok(());
+    };
+    if request.routing_key.as_str() == planning::DATES {
+        loop {
+            match planning::apply_dates(db, body.clone()).await {
+                Ok(()) => {
+                    request.ack(BasicAckOptions::default()).await?;
+                    return Ok(());
+                }
+                Err(planning::ProjectionError::Invalid) => {
+                    request
+                        .reject(BasicRejectOptions { requeue: false })
+                        .await?;
+                    return Ok(());
+                }
+                Err(planning::ProjectionError::Database(error)) => {
+                    eprintln!("Applying production dates failed: {error}");
+                    tokio::time::sleep(Duration::from_secs(2)).await;
+                }
+            }
+        }
     }
     let Some(destination) = request.properties.reply_to() else {
         request.ack(BasicAckOptions::default()).await?;
         return Ok(());
     };
-    let ids = match resource_ids(db).await {
-        Ok(ids) => ids,
-        Err(error) => {
-            // An empty list would incorrectly remove valid executors from planning.
-            eprintln!("Resource query failed: {error}");
-            request
-                .reject(BasicRejectOptions { requeue: false })
-                .await?;
-            return Ok(());
+    let response = if request.routing_key.as_str() == planning::READ {
+        planning::read(db, body).await.unwrap_or_else(|err| {
+            eprintln!("Reading planning work failed: {err}");
+            json!({"status":503,"error":"Не удалось получить работы исполнителя"})
+        })
+    } else {
+        match resource_ids(db).await {
+            Ok(ids) => json!({"resourceIds":ids}),
+            Err(error) => {
+                // An empty list would incorrectly remove valid executors from planning.
+                eprintln!("Resource query failed: {error}");
+                request
+                    .reject(BasicRejectOptions { requeue: false })
+                    .await?;
+                return Ok(());
+            }
         }
     };
 
-    let body = serde_json::to_vec(&json!({ "resourceIds": ids }))?;
+    let body = serde_json::to_vec(&response)?;
     let confirmed = channel
         .basic_publish(
             "".into(),
@@ -88,12 +121,29 @@ async fn respond(db: &PgPool, channel: &Channel, request: Delivery) -> Result<()
 #[tokio::main]
 async fn main() -> Result<()> {
     let database_url = env::var("DATABASE_URL").context("DATABASE_URL is required")?;
+    let mut args = env::args().skip(1);
+    if let Some(command) = args.next() {
+        ensure!(
+            command == "migrate",
+            "Expected board-server [migrate up|down|status [name]]"
+        );
+        let action = args.next().context("Missing migration action")?;
+        let name = args.next();
+        ensure!(args.next().is_none(), "Unexpected migration argument");
+        return migrations::run(&database_url, &action, name.as_deref()).await;
+    }
     let broker_url = env::var("RABBITMQ_URL").context("RABBITMQ_URL is required")?;
+    migrations::run(&database_url, "up", None).await?;
     let db = PgPoolOptions::new()
-        .max_connections(1)
+        .max_connections(10)
         .connect(&database_url)
         .await?;
-    let connection = Connection::connect(&broker_url, ConnectionProperties::default()).await?;
+    tokio::try_join!(consume(db.clone(), &broker_url), http::serve(db))?;
+    Ok(())
+}
+
+async fn consume(db: PgPool, broker_url: &str) -> Result<()> {
+    let connection = Connection::connect(broker_url, ConnectionProperties::default()).await?;
     let channel = connection.create_channel().await?;
     channel
         .exchange_declare(
@@ -107,17 +157,31 @@ async fn main() -> Result<()> {
         )
         .await?;
     channel
+        .confirm_select(ConfirmSelectOptions::default())
+        .await?;
+    tokio::try_join!(
+        consume_route(&connection, &db, ROUTE),
+        consume_route(&connection, &db, planning::READ),
+        consume_route(&connection, &db, planning::DATES),
+        planning::publisher(&db, &channel)
+    )?;
+    Ok(())
+}
+
+async fn consume_route(connection: &Connection, db: &PgPool, route: &'static str) -> Result<()> {
+    let channel = connection.create_channel().await?;
+    channel
         .queue_declare(
-            ROUTE.into(),
+            route.into(),
             QueueDeclareOptions::durable(),
             FieldTable::default(),
         )
         .await?;
     channel
         .queue_bind(
-            ROUTE.into(),
+            route.into(),
             "erp".into(),
-            ROUTE.into(),
+            route.into(),
             QueueBindOptions::default(),
             FieldTable::default(),
         )
@@ -129,16 +193,16 @@ async fn main() -> Result<()> {
 
     let mut consumer = channel
         .basic_consume(
-            ROUTE.into(),
+            route.into(),
             "".into(),
             BasicConsumeOptions::default(),
             FieldTable::default(),
         )
         .await?;
     while let Some(delivery) = consumer.next().await {
-        respond(&db, &channel, delivery?).await?;
+        respond(db, &channel, delivery?).await?;
     }
-    bail!("broker cancelled resource consumer")
+    bail!("broker cancelled {route} consumer")
 }
 
 #[cfg(test)]
