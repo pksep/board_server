@@ -26,7 +26,8 @@
 ```powershell
 docker run --rm -d --name board-rust-pg -p 127.0.0.1:55471:5432 -e POSTGRES_USER=boardqa -e POSTGRES_PASSWORD=board-local -e POSTGRES_DB=board_rust_test postgres:17-alpine
 docker run --rm -d --name board-rust-rabbit -p 127.0.0.1:55671:5672 -e RABBITMQ_DEFAULT_USER=boardqa -e RABBITMQ_DEFAULT_PASS=board-local -e RABBITMQ_DEFAULT_VHOST=board_rust_test rabbitmq:4-alpine
-docker run --rm -d --name board-rust-store -p 127.0.0.1:55901:9000 -e MINIO_ROOT_USER=boardqa -e MINIO_ROOT_PASSWORD=local-board-qa-store -e MINIO_REGION_NAME=sep-1 quay.io/minio/minio server /data
+docker build -t board-test-minio -f docker/minio.Dockerfile docker
+docker run --rm -d --name board-rust-store -p 127.0.0.1:55901:9000 -e MINIO_ROOT_USER=boardqa -e MINIO_ROOT_PASSWORD=local-board-qa-store -e MINIO_REGION_NAME=sep-1 board-test-minio server /data
 
 $env:BOARD_RUST_TEST_DATABASE_URL = 'postgresql://boardqa:board-local@127.0.0.1:55471/board_rust_test'
 $env:BOARD_RUST_TEST_RABBITMQ_URL = 'amqp://boardqa:board-local@127.0.0.1:55671/board_rust_test'

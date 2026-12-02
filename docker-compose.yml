@@ -38,7 +38,9 @@ services:
     restart: unless-stopped
 
   minio:
-    image: quay.io/minio/minio:latest
+    build:
+      context: docker
+      dockerfile: minio.Dockerfile
     container_name: minio-local
     ports:
       - '9002:9000'

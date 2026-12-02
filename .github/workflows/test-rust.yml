@@ -32,7 +32,8 @@ jobs:
       - uses: actions/checkout@v4
       - name: Prepare test storage
         run: |
-          docker run -d --name board-test-store -p 127.0.0.1:55901:9000 -e MINIO_REGION_NAME=sep-1 -e MINIO_ROOT_USER=boardqa -e MINIO_ROOT_PASSWORD=local-board-qa-store quay.io/minio/minio server /data
+          docker build -t board-test-minio -f docker/minio.Dockerfile docker
+          docker run -d --name board-test-store -p 127.0.0.1:55901:9000 -e MINIO_REGION_NAME=sep-1 -e MINIO_ROOT_USER=boardqa -e MINIO_ROOT_PASSWORD=local-board-qa-store board-test-minio server /data
           curl --silent --show-error --fail --retry 40 --retry-all-errors --retry-delay 1 http://127.0.0.1:55901/minio/health/ready
       - run: rustup toolchain install 1.97.1 --profile minimal --component rustfmt --component clippy
       - run: cargo +1.97.1 fmt --all -- --check
