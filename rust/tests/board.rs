@@ -49,6 +49,13 @@ async fn exercise(f: &TestDb) -> Result<()> {
     );
     ensure!(f.migrate("up")?.lines().count() == 26);
     ensure!(f.migrate("up")?.is_empty());
+    // An older installation may already have these columns from model synchronization.
+    sqlx::query(
+        r#"DELETE FROM "SequelizeMeta" WHERE name='20261201180000-add-task-notification-kind.js'"#,
+    )
+    .execute(&f.db)
+    .await?;
+    ensure!(f.migrate("up")?.lines().count() == 1);
     f.migrate("down")?;
     ensure!(f.migrate("up")?.lines().count() == 1);
 
