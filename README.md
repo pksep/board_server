@@ -11,6 +11,8 @@
 
 `board-server` is a NestJS service for board management: projects, boards, columns, tasks, subtasks, users, websocket events, and ERP synchronization.
 
+[План перехода сервера доски на Rust и проверка первого обработчика](docs/rust-migration.md).
+
 ## Авторизация через SEP Auth
 
 После развёртывания SEP Auth с audience `board` задайте на сервере доски

@@ -4,6 +4,7 @@ migration_records.txt
 /backups/*.gz
 # compiled output
 /dist
+/rust/target
 /src/lib/db/*
 /node_modules
 .clinic
