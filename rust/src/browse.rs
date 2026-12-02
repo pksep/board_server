@@ -36,6 +36,7 @@ pub fn dates(mut object: Value) -> Value {
         "startDate",
         "endDate",
         "dueDate",
+        "readAt",
         "productionStartDate",
     ] {
         if let Some(value) = object.get_mut(key)
@@ -235,7 +236,7 @@ async fn accessible_board(
     Ok(dates(board))
 }
 
-async fn board_columns(db: &mut PgConnection, id: i32) -> ApiResult<Vec<Value>> {
+pub(crate) async fn board_columns(db: &mut PgConnection, id: i32) -> ApiResult<Vec<Value>> {
     let rows = sqlx::query_scalar(COLUMNS).bind(id).fetch_all(db).await?;
     Ok(rows.into_iter().map(dates).collect())
 }

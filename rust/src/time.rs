@@ -27,7 +27,8 @@ pub async fn authorize(
     if req.uri().path().ends_with("/tasks/time-report") {
         required.push(("general.projects", "view"));
     }
-    let permissions = match app.auth.permissions(&user).await {
+    let delegated = req.extensions().get::<crate::mcp::Delegated>().is_some();
+    let permissions = match app.auth.permissions(&user, delegated).await {
         Ok(p) => p,
         Err(e) => return e.into_response(),
     };

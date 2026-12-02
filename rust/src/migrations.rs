@@ -49,6 +49,11 @@ const MIGRATIONS: &[Migration] = &[
         up: include_str!("../migrations/20261202120000-board-planning-outbox.up.sql"),
         down: include_str!("../migrations/20261202120000-board-planning-outbox.down.sql"),
     },
+    Migration {
+        name: "20261202123000-attachment-removals",
+        up: include_str!("../migrations/20261202123000-attachment-removals.up.sql"),
+        down: include_str!("../migrations/20261202123000-attachment-removals.down.sql"),
+    },
 ];
 
 pub async fn run(url: &str, action: &str, target: Option<&str>) -> Result<()> {

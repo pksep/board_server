@@ -56,6 +56,41 @@ pub struct TestDb {
 }
 
 impl TestDb {
+    pub async fn listener(&self, route: &str) -> Result<lapin::Queue> {
+        use lapin::{ExchangeKind, options::*};
+        self.channel
+            .exchange_declare(
+                "erp".into(),
+                ExchangeKind::Topic,
+                ExchangeDeclareOptions {
+                    durable: true,
+                    ..Default::default()
+                },
+                FieldTable::default(),
+            )
+            .await?;
+        let q = self
+            .channel
+            .queue_declare(
+                "".into(),
+                QueueDeclareOptions {
+                    exclusive: true,
+                    ..Default::default()
+                },
+                FieldTable::default(),
+            )
+            .await?;
+        self.channel
+            .queue_bind(
+                q.name().clone(),
+                "erp".into(),
+                route.into(),
+                QueueBindOptions::default(),
+                FieldTable::default(),
+            )
+            .await?;
+        Ok(q)
+    }
     pub async fn new() -> Result<Self> {
         let mut database = url("BOARD_RUST_TEST_DATABASE_URL")?;
         let rabbit = url("BOARD_RUST_TEST_RABBITMQ_URL")?;
@@ -121,12 +156,36 @@ impl TestDb {
         central: Option<&str>,
         erp: Option<&str>,
     ) -> Result<Server> {
+        let endpoint = Url::parse(
+            &env::var("BOARD_RUST_TEST_MINIO_URL")
+                .context("Set BOARD_RUST_TEST_MINIO_URL to the isolated test storage")?,
+        )?;
+        ensure!(
+            endpoint.host_str() == Some("127.0.0.1")
+                && endpoint.scheme() == "http"
+                && endpoint.port().is_some(),
+            "Test storage must be local"
+        );
         let mut child = Command::new(env!("CARGO_BIN_EXE_board-server"))
             .env("DATABASE_URL", database.as_str())
             .env("RABBITMQ_URL", self.rabbit.as_str())
+            .env("MINIO_DISABLED", "false")
+            .env("MINIO_ENDPOINT", "127.0.0.1")
+            .env("MINIO_PORT", endpoint.port().unwrap().to_string())
+            .env("MINIO_USE_SSL", "false")
+            .env("MINIO_PATH_STYLE", "true")
+            .env("MINIO_PUBLIC_BASE_URL", endpoint.as_str())
+            .env("MINIO_LOCAL_BASE_URL", endpoint.as_str())
+            .env("MINIO_ROOT_USER", "boardqa")
+            .env("MINIO_ROOT_PASSWORD", "local-board-qa-store")
+            .env("MINIO_BUCKET_NAME", "board-rust-qa")
             .env("PORT", "0")
             .env("HOST", "127.0.0.1")
             .env("PRIVATE_KEY", SECRET)
+            .env(
+                "COMMENTS_COUNTERS_KEY",
+                "private-local-test-key-for-comment-counters",
+            )
             .env("APPLICATION_TYPE", "qa")
             .env("ALLOWED_ORIGIN", "https://board.test")
             .env("ERP_CLIENT_OFFLINE_HOST", "https://board.test")

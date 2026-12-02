@@ -12,9 +12,9 @@ use crate::http::{ApiError, ApiResult};
 
 #[derive(Clone)]
 pub struct Auth {
-    client: reqwest::Client,
+    pub(crate) client: reqwest::Client,
     central: Option<String>,
-    erp: Option<String>,
+    pub(crate) erp: Option<String>,
     origin: Option<String>,
     key: Option<String>,
     local_dev: bool,
@@ -118,7 +118,52 @@ fn user_payload(row: &sqlx::postgres::PgRow) -> Value {
 }
 
 impl Auth {
-    pub async fn permissions(&self, session: &Session) -> ApiResult<Vec<(String, String)>> {
+    pub fn central_enabled(&self) -> bool {
+        self.central.is_some()
+    }
+
+    pub async fn socket_session(&self, db: &PgPool, headers: &HeaderMap) -> ApiResult<Session> {
+        if self.central_enabled() {
+            return self.session(db, headers).await;
+        }
+        let board = cookie_values(headers, "board_token");
+        let erp = cookie_values(headers, "access_token");
+        if self.local_dev && board.is_empty() && erp.is_empty() {
+            return Ok(Session {
+                id: 1,
+                cookie: None,
+                access_token: None,
+            });
+        }
+        let token = erp.first().ok_or_else(unauthorized)?;
+        let claims = self.local_claims(board.first().ok_or_else(unauthorized)?)?;
+        if claims["erpTokenHash"] != session_hash(token) {
+            return Err(unauthorized());
+        }
+        let id = claims["id"]
+            .as_i64()
+            .and_then(|i| i32::try_from(i).ok())
+            .filter(|i| *i > 0)
+            .ok_or_else(unauthorized)?;
+        let enabled: bool =
+            sqlx::query_scalar("SELECT EXISTS(SELECT FROM users WHERE id=$1 AND ban IS NOT TRUE)")
+                .bind(id)
+                .fetch_one(db)
+                .await?;
+        if !enabled {
+            return Err(unauthorized());
+        }
+        Ok(Session {
+            id,
+            cookie: None,
+            access_token: Some(token.clone()),
+        })
+    }
+    pub async fn permissions(
+        &self,
+        session: &Session,
+        delegated: bool,
+    ) -> ApiResult<Vec<(String, String)>> {
         let token = session.access_token.as_deref().ok_or_else(unauthorized)?;
         let base = self
             .erp
@@ -128,10 +173,13 @@ impl Auth {
         let sep = if base.ends_with("/api") { "" } else { "/api" };
         let cookie =
             percent_encoding::utf8_percent_encode(token, percent_encoding::NON_ALPHANUMERIC);
-        let response = self
-            .client
-            .get(format!("{base}{sep}/authorization/me"))
-            .header(header::COOKIE, format!("access_token={cookie}"))
+        let request = self.client.get(format!("{base}{sep}/authorization/me"));
+        let request = if delegated {
+            request.bearer_auth(token)
+        } else {
+            request.header(header::COOKIE, format!("access_token={cookie}"))
+        };
+        let response = request
             .header("compress", "no-compress")
             .timeout(Duration::from_secs(5))
             .send()
@@ -164,6 +212,31 @@ impl Auth {
             .map(|p| (p.resource_code, p.action))
             .collect())
     }
+
+    pub async fn directory(&self, token: &str) -> ApiResult<Option<Value>> {
+        let Some(base) = self.erp.as_deref() else {
+            return Ok(None);
+        };
+        let base = base.trim_end_matches('/');
+        let prefix = if base.ends_with("/api") { "" } else { "/api" };
+        let cookie =
+            percent_encoding::utf8_percent_encode(token, percent_encoding::NON_ALPHANUMERIC);
+        let result = self
+            .client
+            .get(format!("{base}{prefix}/users/list/true/false"))
+            .header(header::COOKIE, format!("access_token={cookie}"))
+            .header("compress", "no-compress")
+            .timeout(Duration::from_secs(5))
+            .send()
+            .await
+            .map_err(|_| unavailable())?
+            .error_for_status()
+            .map_err(|_| unavailable())?
+            .json()
+            .await
+            .map_err(|_| unavailable())?;
+        Ok(Some(result))
+    }
     pub fn from_env() -> anyhow::Result<Self> {
         let central = setting("AUTH_SERVICE_URL");
         let local_dev = setting("APPLICATION_TYPE").as_deref() == Some("development")
@@ -182,7 +255,19 @@ impl Auth {
             key,
             local_dev,
             origin: setting("ERP_CLIENT_OFFLINE_HOST")
-                .map(|s| reqwest::Url::parse(&s))
+                .and_then(|s| {
+                    s.split(',')
+                        .map(str::trim)
+                        .find(|v| !v.is_empty() && *v != "*")
+                        .map(str::to_owned)
+                })
+                .map(|s| {
+                    reqwest::Url::parse(&if s.contains("://") {
+                        s
+                    } else {
+                        format!("http://{s}")
+                    })
+                })
                 .transpose()?
                 .map(|url| url.origin().ascii_serialization()),
             client: reqwest::Client::builder()
@@ -399,7 +484,7 @@ fn external_id(user: &Value) -> ApiResult<String> {
     Ok(value)
 }
 
-async fn sync_user(db: &PgPool, external: Value, central: bool) -> ApiResult<Value> {
+pub(crate) async fn sync_user(db: &PgPool, external: Value, central: bool) -> ApiResult<Value> {
     let erp = external_id(&external)?;
     let field = |name: &str| {
         external

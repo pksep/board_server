@@ -1,4 +1,16 @@
+#[path = "support/collaboration.rs"]
+mod collaboration;
+#[path = "support/commands.rs"]
+mod commands;
+#[path = "support/files.rs"]
+mod files;
+#[path = "support/mcp.rs"]
+mod mcp;
+#[path = "support/realtime.rs"]
+mod realtime;
 mod support;
+#[path = "support/task_changes.rs"]
+mod task_changes;
 use anyhow::{Result, ensure};
 use axum::{Json, Router, routing::post};
 use jsonwebtoken::{EncodingKey, Header};
@@ -19,7 +31,7 @@ fn jwt(id: i32) -> Result<String> {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-#[ignore = "requires isolated PostgreSQL and RabbitMQ"]
+#[ignore = "requires isolated PostgreSQL, RabbitMQ and MinIO"]
 async fn board_navigation_permissions_and_migrations() -> Result<()> {
     let fixture = TestDb::new().await?;
     let result = exercise(&fixture).await;
@@ -33,9 +45,9 @@ async fn exercise(f: &TestDb) -> Result<()> {
             .lines()
             .filter(|s| s.starts_with("pending "))
             .count()
-            == 25
+            == 26
     );
-    ensure!(f.migrate("up")?.lines().count() == 25);
+    ensure!(f.migrate("up")?.lines().count() == 26);
     ensure!(f.migrate("up")?.is_empty());
     f.migrate("down")?;
     ensure!(f.migrate("up")?.lines().count() == 1);
@@ -51,18 +63,29 @@ async fn exercise(f: &TestDb) -> Result<()> {
             let valid=body["audience"]=="board" && body["token"].as_str().is_some_and(|s|s.ends_with(".valid"));
             Json(json!({"active":valid && !blocked,"user":{"id":42,"login":"tester","tabel":"T42","role":{"name":"master"}}}))
         }
+    })).route("/api/comments/counters",post(|headers:axum::http::HeaderMap,Json(body):Json<Value>|async move{
+        assert_eq!(headers["X-Comments-Counters-Key"],"private-local-test-key-for-comment-counters");
+        assert!(headers.contains_key("authorization") || headers.contains_key("cookie"));
+        Json(body["entityIds"].as_array().unwrap().iter().map(|id|json!({"entityId":id,"total":3,"unread":if body["markRead"]==true{0}else{1}})).collect::<Vec<_>>())
     })).route("/api/auth/check",post(|Json(body):Json<Value>|async move{
+        if matches!(body["token"].as_str(),Some("qa-mcp-read"|"qa-mcp-write")){
+            let scopes=if body["token"]=="qa-mcp-read"{json!(["projects:read"])}else{json!(["projects:read","projects:create","projects:update","projects:delete","projects:members"])};
+            return Json(json!({"ok":true,"user":{"id":42,"login":"tester","tabel":"T42"},"token":{"audience":"board-projects-mcp","scopes":scopes,"clientId":"qa"}}));
+        }
         Json(json!({"ok":body["token"]=="legacy.test.valid","user":{"id":43,"login":"legacy","tabel":"T43"}}))
-    })).route("/api/authorization/me",axum::routing::get(|headers:axum::http::HeaderMap|async move{
+    })).route("/api/comments/create",post(|Json(v):Json<Value>|async move{Json(v)}))
+    .route("/api/comments/by-entity/tasks/{id}",axum::routing::get(||async{Json(json!([]))})).route("/api/authorization/me",axum::routing::get(|headers:axum::http::HeaderMap|async move{
         let token=headers.get("cookie").and_then(|v|v.to_str().ok()).unwrap_or("");
         let mut grants=vec![json!({"resource_code":"general.time-tracking","action":"view"})];
-        if token.starts_with("access_token=ey") {
+        if token.starts_with("access_token=ey") || headers.get("authorization").is_some_and(|s|s=="Bearer qa-mcp-write") {
             grants.push(json!({"resource_code":"general.time-tracking","action":"create"}));
             grants.push(json!({"resource_code":"general.projects","action":"view"}));
+            grants.push(json!({"resource_code":"production.tasks","action":"view"}));
         }
         Json(json!({"permissions":grants}))
     }));
     tokio::spawn(async move { axum::serve(listener, service).await.unwrap() });
+    let planning_listener = f.listener("board.production-planning.changed").await?;
     let server = f.start(&f.url, Some(&authority), Some(&authority))?;
     let http = Client::builder().no_proxy().build()?;
     use base64::Engine;
@@ -165,6 +188,63 @@ async fn exercise(f: &TestDb) -> Result<()> {
     assert_eq!(task["assignees"][0]["userId"], 1);
     assert_eq!(task["assignees"][1]["userId"], 2);
     assert_eq!(task["column"]["boardId"], 20);
+    assert_eq!(task["commentsCount"], 3);
+    assert_eq!(task["subtasks"][0]["commentsCount"], 3);
+    for (path, expected, attr) in [
+        (
+            "/api/projects/11/gantt?assigneeIds=2&summaryOnly=true",
+            json!(1),
+            "total",
+        ),
+        (
+            "/api/tasks/personal?scope=assigned&includeColumnOptions=true",
+            json!(1),
+            "total",
+        ),
+        ("/api/tasks/by-executor?erpUserId=42", json!(1), "total"),
+        (
+            "/api/tasks/personal/comment-counters?scope=assigned",
+            json!(3),
+            "total",
+        ),
+        (
+            "/api/columns/30/tasks?limit=2&search=Subtask",
+            json!(1),
+            "total",
+        ),
+        (
+            "/api/columns/30/tasks?limit=1&includeSubtasks=true&flatSubtasks=true",
+            json!(2),
+            "total",
+        ),
+    ] {
+        let r = get(path)
+            .send()
+            .await?
+            .error_for_status()?
+            .json::<Value>()
+            .await?;
+        assert_eq!(r[attr], expected, "{path} {r}");
+    }
+    assert_eq!(
+        req(Method::POST, "/api/tasks/50/comments/read")
+            .bearer_auth(&central)
+            .send()
+            .await?
+            .error_for_status()?
+            .json::<Value>()
+            .await?["unread"],
+        0
+    );
+    assert_eq!(
+        get("/api/tasks/executor-workload?start=2026-01-01&end=2026-01-15")
+            .send()
+            .await?
+            .error_for_status()?
+            .json::<Value>()
+            .await?,
+        json!([])
+    );
     let subs = get("/api/tasks/50/subtasks")
         .send()
         .await?
@@ -297,7 +377,13 @@ async fn exercise(f: &TestDb) -> Result<()> {
             .status(),
         403
     );
-    check_planning(f, &http, &server.address, &central).await?;
+    check_planning(f, &http, &server.address, &central, &planning_listener).await?;
+    realtime::check(&http, &server.address, &central).await?;
+    collaboration::exercise(f, &http, &server.address, &central).await?;
+    task_changes::check(f, &http, &server.address, &central).await?;
+    files::check(&http, &server.address, &central).await?;
+    mcp::check(f, &http, &server.address).await?;
+    commands::check(f).await?;
     revoked.store(true, Ordering::SeqCst);
     assert_eq!(get("/api/boards/20").send().await?.status(), 401);
     drop(server);
@@ -347,30 +433,23 @@ async fn exercise(f: &TestDb) -> Result<()> {
     Ok(())
 }
 
-async fn check_planning(f: &TestDb, http: &Client, base: &str, token: &str) -> Result<()> {
-    use lapin::{BasicProperties, options::*, types::FieldTable};
+async fn check_planning(
+    f: &TestDb,
+    http: &Client,
+    base: &str,
+    token: &str,
+    listener: &lapin::Queue,
+) -> Result<()> {
+    use lapin::{BasicProperties, options::*};
     use std::time::Duration;
     use tokio::time::{sleep, timeout};
     let ch = &f.channel;
-    let listener = ch
-        .queue_declare(
-            "".into(),
-            QueueDeclareOptions {
-                exclusive: true,
-                ..Default::default()
-            },
-            FieldTable::default(),
-        )
-        .await?;
     let changed = "board.production-planning.changed";
-    ch.queue_bind(
-        listener.name().clone(),
-        "erp".into(),
-        changed.into(),
-        QueueBindOptions::default(),
-        FieldTable::default(),
-    )
-    .await?;
+    assert!(
+        ch.basic_get(listener.name().clone(), BasicGetOptions { no_ack: true })
+            .await?
+            .is_none()
+    );
     let deleted = http
         .delete(format!("{base}/api/projects/10"))
         .header("origin", "https://board.test")

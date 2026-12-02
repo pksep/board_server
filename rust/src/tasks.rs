@@ -33,7 +33,12 @@ async fn location(db: &mut PgConnection, id: i32, user: i32) -> ApiResult<Locati
     })
 }
 
-fn card_dates(mut card: Value) -> Value {
+pub async fn check_access(db: &mut PgConnection, id: i32, user: i32) -> ApiResult<()> {
+    location(db, id, user).await?;
+    Ok(())
+}
+
+pub(crate) fn card_dates(mut card: Value) -> Value {
     for key in ["assignees", "tags", "subtasks"] {
         if let Some(rows) = card.get_mut(key).and_then(Value::as_array_mut) {
             for row in rows {
@@ -49,7 +54,7 @@ fn card_dates(mut card: Value) -> Value {
     dates(card)
 }
 
-async fn cards(
+pub(crate) async fn cards(
     db: &mut PgConnection,
     ids: Vec<i32>,
     archived: bool,
@@ -70,6 +75,7 @@ pub async fn task(
     State(app): Db,
     Extension(user): User,
     Path(id): Path<i32>,
+    headers: axum::http::HeaderMap,
 ) -> ApiResult<Json<Value>> {
     let mut tx = snapshot(&app).await?;
     let loc = location(&mut tx, id, user.id).await?;
@@ -85,6 +91,7 @@ pub async fn task(
     .ok_or(ApiError(StatusCode::NOT_FOUND, "Задача не найдена"))?;
     card["column"] = loc.column;
     tx.commit().await?;
+    crate::comments::attach(&app, &user, &headers, std::slice::from_mut(&mut card)).await?;
     Ok(Json(card))
 }
 
@@ -92,6 +99,7 @@ pub async fn board_tasks(
     State(app): Db,
     Extension(user): User,
     Path(id): Path<i32>,
+    headers: axum::http::HeaderMap,
 ) -> ApiResult<Json<Vec<Value>>> {
     let mut tx = snapshot(&app).await?;
     let project =
@@ -103,8 +111,9 @@ pub async fn board_tasks(
     access(&mut tx, project, user.id).await?;
     let ids=sqlx::query_scalar(r#"SELECT t.id FROM tasks t JOIN board_columns c ON c.id=t.column_id WHERE c.board_id=$1 AND c."deletedAt" IS NULL
         AND t."deletedAt" IS NULL AND t.parent_task_id IS NULL ORDER BY t."order",t.id"#).bind(id).fetch_all(&mut *tx).await?;
-    let result = cards(&mut tx, ids, false, false, project).await?;
+    let mut result = cards(&mut tx, ids, false, false, project).await?;
     tx.commit().await?;
+    crate::comments::attach(&app, &user, &headers, &mut result).await?;
     Ok(Json(result))
 }
 
@@ -112,14 +121,16 @@ pub async fn subtasks(
     State(app): Db,
     Extension(user): User,
     Path(id): Path<i32>,
+    headers: axum::http::HeaderMap,
 ) -> ApiResult<Json<Vec<Value>>> {
     let mut tx = snapshot(&app).await?;
     let loc = location(&mut tx, id, user.id).await?;
     let ids=sqlx::query_scalar(r#"SELECT t.id FROM tasks t JOIN board_columns c ON c.id=t.column_id JOIN boards b ON b.id=c.board_id
         WHERE parent_task_id=$1 AND b.project_id=$4 AND ($3 OR (t."deletedAt" IS NOT NULL)=$2) ORDER BY t."createdAt",t.id"#)
         .bind(id).bind(loc.archived).bind(loc.board_archived).bind(loc.project).fetch_all(&mut *tx).await?;
-    let result = cards(&mut tx, ids, loc.archived, loc.board_archived, loc.project).await?;
+    let mut result = cards(&mut tx, ids, loc.archived, loc.board_archived, loc.project).await?;
     tx.commit().await?;
+    crate::comments::attach(&app, &user, &headers, &mut result).await?;
     Ok(Json(result))
 }
 

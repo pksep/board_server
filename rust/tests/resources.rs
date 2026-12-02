@@ -106,17 +106,7 @@ async fn exercise(f: &TestDb) -> Result<()> {
         }
     })
     .await??;
-    let reply = ch
-        .queue_declare(
-            "".into(),
-            QueueDeclareOptions {
-                exclusive: true,
-                auto_delete: true,
-                ..Default::default()
-            },
-            FieldTable::default(),
-        )
-        .await?;
+    let reply = f.listener("qa.resources.reply").await?;
     let dest = reply.name();
     let check = |ids: Vec<i32>| async move {
         request(ch, dest).await?;
