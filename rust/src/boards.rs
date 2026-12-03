@@ -25,14 +25,14 @@ fn date(body: &Value, key: &str) -> ApiResult<Option<String>> {
     }
 }
 
-struct CreateBoardInput<'a> {
+pub(crate) struct CreateBoardInput<'a> {
     title: &'a str,
     start_date: Option<&'a str>,
     end_date: Option<&'a str>,
 }
 
 impl<'a> CreateBoardInput<'a> {
-    fn parse(body: &'a Value) -> ApiResult<Self> {
+    pub(crate) fn parse(body: &'a Value) -> ApiResult<Self> {
         let title = crate::validation::title(body, true, false)?.expect("required board title");
         date(body, "startDate")?;
         date(body, "endDate")?;

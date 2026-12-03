@@ -167,36 +167,15 @@ impl Tools<'_> {
             }
         }
         if let Some(key) = input["idempotencyKey"].as_str() {
-            let hash = format!("{:x}", Sha256::digest(input.to_string()));
-            let op:Option<i64>=sqlx::query_scalar("INSERT INTO mcp_project_operations(actor_user_id,client_id,tool_name,idempotency_key,request_hash)
-                VALUES($1,$2,$3,$4,$5) ON CONFLICT DO NOTHING RETURNING id")
-                .bind(self.actor.session.id).bind(&self.actor.client).bind(name).bind(key).bind(&hash).fetch_optional(&self.app.db).await?;
-            let Some(op) = op else {
-                let (old,status,result,err)=sqlx::query_as::<_,(String,String,Option<Value>,Option<Value>)>("SELECT request_hash,status,result,error FROM mcp_project_operations WHERE actor_user_id=$1 AND client_id=$2 AND tool_name=$3 AND idempotency_key=$4")
-                    .bind(self.actor.session.id).bind(&self.actor.client).bind(name).bind(key).fetch_one(&self.app.db).await?;
-                if old != hash || status == "pending" {
-                    return Err(ApiError(StatusCode::CONFLICT, "Ключ операции уже занят"));
-                }
-                if status == "completed" {
-                    return Ok(result.unwrap_or(Value::Null));
-                }
-                let status = err
-                    .and_then(|e| e["status"].as_u64())
-                    .and_then(|s| StatusCode::from_u16(s as u16).ok())
-                    .unwrap_or(StatusCode::CONFLICT);
-                return Err(ApiError(status, "Предыдущий вызов завершился ошибкой"));
-            };
-            match self.write(name, &input).await {
-                Ok((value, project)) => {
-                    sqlx::query(r#"UPDATE mcp_project_operations SET status='completed',result=$2,project_id=$3,"updatedAt"=now() WHERE id=$1"#).bind(op).bind(&value).bind(project).execute(&self.app.db).await?;
-                    Ok(value)
-                }
-                Err(e) => {
-                    sqlx::query(r#"UPDATE mcp_project_operations SET status='failed',error=$2,"updatedAt"=now() WHERE id=$1"#)
-                    .bind(op).bind(json!({"status":e.0.as_u16(),"message":e.1})).execute(&self.app.db).await?;
-                    Err(e)
-                }
-            }
+            run_operation(
+                &self.app.db,
+                self.actor,
+                name,
+                key,
+                &input,
+                self.write(name, &input),
+            )
+            .await
         } else {
             self.read(name, &input).await
         }
@@ -474,11 +453,11 @@ impl Tools<'_> {
                 format!("projects/{p}"),
                 fields(a, &["title", "description", "membersIds"]),
             ),
-            "boards_create" => (
-                Method::POST,
-                format!("projects/{p}/boards"),
-                fields(a, &["title", "startDate", "endDate"]),
-            ),
+            "boards_create" => {
+                let dto = fields(a, &["title", "startDate", "endDate"]);
+                crate::boards::CreateBoardInput::parse(&dto)?;
+                (Method::POST, format!("projects/{p}/boards"), dto)
+            }
             "boards_update" => (
                 Method::PUT,
                 format!("boards/{b}"),
@@ -642,3 +621,45 @@ impl Tools<'_> {
         id(&b["projectId"])
     }
 }
+
+async fn run_operation(
+    db: &sqlx::PgPool,
+    actor: &Actor,
+    name: &str,
+    key: &str,
+    input: &Value,
+    operation: impl Future<Output = ApiResult<(Value, Option<i32>)>>,
+) -> ApiResult<Value> {
+    let hash = format!("{:x}", Sha256::digest(input.to_string()));
+    let op:Option<i64>=sqlx::query_scalar("INSERT INTO mcp_project_operations(actor_user_id,client_id,tool_name,idempotency_key,request_hash)
+                VALUES($1,$2,$3,$4,$5) ON CONFLICT DO NOTHING RETURNING id")
+                .bind(actor.session.id).bind(&actor.client).bind(name).bind(key).bind(&hash).fetch_optional(db).await?;
+    let Some(op) = op else {
+        let (old,status,result,err)=sqlx::query_as::<_,(String,String,Option<Value>,Option<Value>)>("SELECT request_hash,status,result,error FROM mcp_project_operations WHERE actor_user_id=$1 AND client_id=$2 AND tool_name=$3 AND idempotency_key=$4")
+                    .bind(actor.session.id).bind(&actor.client).bind(name).bind(key).fetch_one(db).await?;
+        if old != hash || status == "pending" {
+            return Err(ApiError(StatusCode::CONFLICT, "Ключ операции уже занят"));
+        }
+        if status == "completed" {
+            return Ok(result.unwrap_or(Value::Null));
+        }
+        let status = err
+            .and_then(|e| e["status"].as_u64())
+            .and_then(|s| StatusCode::from_u16(s as u16).ok())
+            .unwrap_or(StatusCode::CONFLICT);
+        return Err(ApiError(status, "Предыдущий вызов завершился ошибкой"));
+    };
+    match operation.await {
+        Ok((value, project)) => {
+            sqlx::query(r#"UPDATE mcp_project_operations SET status='completed',result=$2,project_id=$3,"updatedAt"=now() WHERE id=$1"#).bind(op).bind(&value).bind(project).execute(db).await?;
+            Ok(value)
+        }
+        Err(e) => {
+            sqlx::query(r#"UPDATE mcp_project_operations SET status='failed',error=$2,"updatedAt"=now() WHERE id=$1"#)
+                    .bind(op).bind(json!({"status":e.0.as_u16(),"message":e.1})).execute(db).await?;
+            Err(e)
+        }
+    }
+}
+#[cfg(test)]
+mod operation_reference;

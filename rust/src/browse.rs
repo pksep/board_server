@@ -20,11 +20,10 @@ pub async fn access(db: &mut PgConnection, id: i32, user: i32) -> ApiResult<bool
 }
 
 pub async fn snapshot(app: &App) -> ApiResult<Transaction<'_, Postgres>> {
-    let mut tx = app.db.begin().await?;
-    sqlx::query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ")
-        .execute(&mut *tx)
-        .await?;
-    Ok(tx)
+    Ok(app
+        .db
+        .begin_with("BEGIN ISOLATION LEVEL REPEATABLE READ")
+        .await?)
 }
 
 // PostgreSQL returns an offset and up to six fractional digits. The browser contract uses JS Date ISO format.

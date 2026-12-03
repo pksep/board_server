@@ -119,6 +119,8 @@ pub(crate) fn candidates(
 mod candidate_reference;
 
 #[cfg(test)]
+mod environment_reference;
+#[cfg(test)]
 mod response_reference;
 
 fn central_token(token: &str) -> bool {
@@ -153,6 +155,32 @@ fn user_payload(row: &sqlx::postgres::PgRow) -> Value {
 }
 
 impl Auth {
+    #[cfg(test)]
+    pub(crate) fn isolated(central: Option<String>, erp: Option<String>, key: &str) -> Self {
+        Self {
+            client: Self::http_client().unwrap(),
+            central,
+            erp,
+            origin: None,
+            key: Some(key.into()),
+            local_dev: false,
+        }
+    }
+
+    pub(crate) fn selected_session(id: i32, token: String, board: &[String]) -> Session {
+        Session {
+            id,
+            access_token: Some(token),
+            cookie: (!board.is_empty())
+                .then(|| "board_token=; Path=/; Max-Age=0; HttpOnly; SameSite=Lax".into()),
+        }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn development_fixture(mut self) -> Self {
+        self.local_dev = true;
+        self
+    }
     pub fn central_enabled(&self) -> bool {
         self.central.is_some()
     }
@@ -194,6 +222,21 @@ impl Auth {
             access_token: Some(token.clone()),
         })
     }
+    pub(crate) async fn revalidate_socket(
+        &self,
+        db: &PgPool,
+        session: &Session,
+        headers: &HeaderMap,
+    ) -> ApiResult<i32> {
+        if !self.central_enabled() {
+            return Ok(self.socket_session(db, headers).await?.id);
+        }
+        let token = session.access_token.as_deref().ok_or_else(unauthorized)?;
+        let central = central_token(token);
+        let user = sync_user(db, self.verify(token, central).await?, central).await?;
+        i32::try_from(user["id"].as_i64().ok_or_else(unavailable)?).map_err(|_| unavailable())
+    }
+
     pub async fn permissions(
         &self,
         session: &Session,
@@ -444,12 +487,12 @@ impl Auth {
                 }
             }
             let (external, central, token) = verified.ok_or_else(unauthorized)?;
-            (
-                sync_user(db, external, central).await?,
-                (!board.is_empty())
-                    .then(|| "board_token=; Path=/; Max-Age=0; HttpOnly; SameSite=Lax".to_owned()),
-                token,
-            )
+            let user = sync_user(db, external, central).await?;
+            let id = user["id"]
+                .as_i64()
+                .and_then(|v| i32::try_from(v).ok())
+                .ok_or_else(unavailable)?;
+            return Ok(Self::selected_session(id, token, &board));
         } else {
             let erp = cookie_values(headers, "access_token");
             if let Some(token) = erp.first() {

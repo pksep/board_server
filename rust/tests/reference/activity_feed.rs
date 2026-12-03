@@ -5,13 +5,7 @@ const FIRST: &str = "qa.activity-first.token";
 const SECOND: &str = "qa.activity-second.token";
 const OUTSIDER: &str = "qa.activity-outsider.token";
 const FEED: &str = "/activity/task-feed";
-const SETUP: &str = r#"
-INSERT INTO users(erp_id,login,initial,service_number,"createdAt","updatedAt") SELECT (98299+n)::text,'Activity '||label,'Activity '||label,'activity-'||label,now(),now() FROM unnest(ARRAY['owner','first','second','outsider']) WITH ORDINALITY AS u(label,n) ORDER BY n;
-INSERT INTO projects(title,prefix,created_by_id,"createdAt","updatedAt") VALUES('Activity QA','ACTA',1,now(),now());
-INSERT INTO project_members(project_id,user_id,"createdAt","updatedAt") SELECT 1,n,now(),now() FROM generate_series(1,3)n;
-INSERT INTO boards(title,project_id,"createdAt","updatedAt") VALUES('QA board',1,now(),now());
-INSERT INTO board_columns(title,board_id,"createdAt","updatedAt") VALUES('Queue',1,now(),now()),('Work',1,now(),now());
-"#;
+const SETUP: &str = include_str!("activity_feed.sql");
 async fn seed(t: &Case) -> Result<Value> {
     t.request(Some(OWNER),Method::POST,"/columns/1/tasks",Some(&json!({"title":"Assigned task","assigneeIds":[2],"startDate":"2026-10-08","dueDate":"2026-10-12"})),201).await
 }
@@ -398,3 +392,5 @@ reference_test!(recipient_migration_is_idempotent, SETUP, |t| {
     }
     assert_eq!(rows().await?, before);
 });
+
+mod notifications;

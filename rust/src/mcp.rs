@@ -33,7 +33,7 @@ pub struct Delegated;
 pub struct Actor {
     pub session: Session,
     pub client: String,
-    scopes: HashSet<String>,
+    pub(crate) scopes: HashSet<String>,
 }
 fn setting(k: &str) -> Option<String> {
     env::var(k).ok().filter(|v| !v.is_empty())
@@ -55,7 +55,11 @@ fn urls(app: &App, headers: &HeaderMap) -> (String, String, String) {
         .trim_end_matches('/')
         .trim_end_matches("/api")
         .to_string();
-    let meta = reqwest::Url::parse(&resource)
+    let meta = metadata_url(&resource);
+    (resource, issuer, meta)
+}
+fn metadata_url(resource: &str) -> String {
+    reqwest::Url::parse(resource.trim_end_matches('/'))
         .ok()
         .map(|u| {
             format!(
@@ -64,8 +68,7 @@ fn urls(app: &App, headers: &HeaderMap) -> (String, String, String) {
                 u.path()
             )
         })
-        .unwrap_or_default();
-    (resource, issuer, meta)
+        .unwrap_or_default()
 }
 pub async fn metadata(State(app): Db, headers: HeaderMap) -> Json<Value> {
     let (r, i, _) = urls(&app, &headers);
@@ -75,6 +78,42 @@ pub async fn metadata(State(app): Db, headers: HeaderMap) -> Json<Value> {
 }
 const AUTH: ApiError = ApiError(StatusCode::UNAUTHORIZED, "Требуется действующий токен MCP");
 async fn actor(app: &App, h: &HeaderMap, peer: SocketAddr) -> ApiResult<Actor> {
+    let development = Development::from_env();
+    actor_with(app, h, peer, development.as_ref()).await
+}
+struct Development {
+    key: String,
+    user: Option<i32>,
+    scopes: HashSet<String>,
+}
+impl Development {
+    fn from_env() -> Option<Self> {
+        if env::var("MCP_PROJECTS_LOCAL_DEV_ENABLED").as_deref() != Ok("true")
+            || env::var("APPLICATION_TYPE").as_deref() != Ok("development")
+            || !matches!(
+                env::var("HOST").as_deref(),
+                Ok("localhost" | "127.0.0.1" | "::1")
+            )
+        {
+            return None;
+        }
+        Some(Self {
+            key: setting("MCP_PROJECTS_LOCAL_API_KEY")?,
+            user: setting("MCP_PROJECTS_LOCAL_USER_ID").and_then(|s| s.parse().ok()),
+            scopes: setting("MCP_PROJECTS_LOCAL_SCOPES")
+                .unwrap_or_default()
+                .split_whitespace()
+                .map(str::to_owned)
+                .collect(),
+        })
+    }
+}
+async fn actor_with(
+    app: &App,
+    h: &HeaderMap,
+    peer: SocketAddr,
+    development: Option<&Development>,
+) -> ApiResult<Actor> {
     let values = h.get_all(header::AUTHORIZATION);
     if values.iter().count() != 1 {
         return Err(AUTH);
@@ -92,23 +131,14 @@ async fn actor(app: &App, h: &HeaderMap, peer: SocketAddr) -> ApiResult<Actor> {
     {
         return Err(AUTH);
     }
-    let local = env::var("MCP_PROJECTS_LOCAL_DEV_ENABLED").as_deref() == Ok("true")
-        && env::var("APPLICATION_TYPE").as_deref() == Ok("development")
-        && matches!(
-            env::var("HOST").as_deref(),
-            Ok("localhost" | "127.0.0.1" | "::1")
-        )
-        && peer.ip().is_loopback();
-    let key = setting("MCP_PROJECTS_LOCAL_API_KEY").filter(|s| s.len() >= 32);
     use subtle::ConstantTimeEq;
-    let (id, client, scopes) = if local
-        && key
-            .as_ref()
-            .is_some_and(|s| bool::from(s.as_bytes().ct_eq(token.as_bytes())))
-    {
-        let id = setting("MCP_PROJECTS_LOCAL_USER_ID")
-            .and_then(|s| s.parse::<i32>().ok())
-            .ok_or(AUTH)?;
+    let local = development.filter(|cfg| {
+        peer.ip().is_loopback()
+            && cfg.key.len() >= 32
+            && bool::from(cfg.key.as_bytes().ct_eq(token.as_bytes()))
+    });
+    let (id, client, scopes) = if let Some(config) = local {
+        let id = config.user.ok_or(AUTH)?;
         let ok: bool =
             sqlx::query_scalar("SELECT EXISTS(SELECT FROM users WHERE id=$1 AND ban=false)")
                 .bind(id)
@@ -117,11 +147,7 @@ async fn actor(app: &App, h: &HeaderMap, peer: SocketAddr) -> ApiResult<Actor> {
         if !ok {
             return Err(AUTH);
         }
-        let scopes: HashSet<String> = setting("MCP_PROJECTS_LOCAL_SCOPES")
-            .unwrap_or_default()
-            .split_whitespace()
-            .map(str::to_owned)
-            .collect();
+        let scopes = config.scopes.clone();
         if !scopes.contains(SCOPES[0]) {
             return Err(AUTH);
         }
@@ -220,6 +246,9 @@ fn scope(tool: &str) -> &'static str {
         SCOPES[2]
     }
 }
+fn authentication_challenge(e: ApiError, meta: &str) -> Response {
+    challenge(e.0, format!("Bearer resource_metadata=\"{meta}\""), e.1)
+}
 fn challenge(status: StatusCode, h: String, message: &str) -> Response {
     (
         status,
@@ -247,7 +276,7 @@ pub async fn handle(
     let (_, _, meta) = urls(&app, h);
     let actor = match actor(&app, h, peer).await {
         Ok(u) => u,
-        Err(e) => return challenge(e.0, format!("Bearer resource_metadata=\"{meta}\""), e.1),
+        Err(e) => return authentication_challenge(e, &meta),
     };
     if req.method() != Method::POST {
         return (StatusCode::METHOD_NOT_ALLOWED, [(header::ALLOW, "POST")]).into_response();
@@ -293,6 +322,10 @@ pub async fn handle(
                 .into_response();
         }
     };
+    dispatch(&app, &backend, &actor, &v).await
+}
+
+async fn dispatch(app: &App, backend: &Backend, actor: &Actor, v: &Value) -> Response {
     let id = &v["id"];
     let method = v["method"].as_str().unwrap_or("");
     if v["jsonrpc"] != "2.0"
@@ -341,9 +374,9 @@ pub async fn handle(
         );
     }
     let ctx = mcp_tools::Tools {
-        app: &app,
-        backend: &backend,
-        actor: &actor,
+        app,
+        backend,
+        actor,
     };
     let out = match method {
         "initialize" => Ok(
@@ -395,3 +428,6 @@ pub async fn handle(
     )
         .into_response()
 }
+
+#[cfg(test)]
+mod reference;

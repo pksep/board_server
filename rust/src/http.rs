@@ -51,6 +51,34 @@ pub struct App {
     test_origin: bool,
 }
 
+#[cfg(test)]
+impl App {
+    pub(crate) async fn isolated(db: &PgPool, auth: Auth) -> anyhow::Result<Self> {
+        let url = std::env::var("BOARD_RUST_TEST_RABBITMQ_URL")?;
+        let target = reqwest::Url::parse(&url)?;
+        anyhow::ensure!(
+            matches!(target.host_str(), Some("localhost" | "127.0.0.1" | "[::1]"))
+                && target.path().starts_with("/board_rust_test"),
+            "isolated test vhost required"
+        );
+        let connection =
+            lapin::Connection::connect(&url, lapin::ConnectionProperties::default()).await?;
+        let (_, realtime) =
+            crate::realtime::Realtime::new(db.clone(), auth.clone(), "/socket.io".into());
+        Ok(Self {
+            db: db.clone(),
+            enrich_comments: false,
+            store: None,
+            auth,
+            rpc: crate::rpc::Rpc(std::sync::Arc::new(connection)),
+            realtime,
+            directory_refresh: Default::default(),
+            origins: vec![],
+            test_origin: false,
+        })
+    }
+}
+
 #[derive(Deserialize)]
 struct Check {
     token: Option<String>,
@@ -70,7 +98,27 @@ async fn check(
     ))
 }
 
-async fn authenticated(State(app): State<App>, req: Request, next: Next) -> ApiResult<Response> {
+fn request_url<'a>(original: Option<&'a str>, current: Option<&'a str>) -> Option<&'a str> {
+    original.or(current)
+}
+
+fn legacy_stream(central: bool, original: Option<&str>, current: Option<&str>) -> bool {
+    !central
+        && request_url(original, current) == Some("/api/sse-events")
+        && current == Some("/api/sse-events")
+}
+pub(crate) async fn authenticated(
+    State(app): State<App>,
+    req: Request,
+    next: Next,
+) -> ApiResult<Response> {
+    let original = req
+        .extensions()
+        .get::<axum::extract::OriginalUri>()
+        .map(|u| u.0.path());
+    if legacy_stream(app.auth.central_enabled(), original, Some(req.uri().path())) {
+        return Ok(next.run(req).await);
+    }
     let start = std::time::Instant::now();
     let session = app.auth.session(&app.db, req.headers()).await;
     with_session(req, next, session, start).await
@@ -105,6 +153,9 @@ pub(crate) async fn with_session(
     }
     Ok(response)
 }
+
+#[cfg(test)]
+mod guard_reference;
 
 async fn allowed_origin(State(app): State<App>, req: Request, next: Next) -> Response {
     let origin = req

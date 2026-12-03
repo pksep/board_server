@@ -62,23 +62,38 @@ async fn publish_pending(db: &PgPool, channel: &Channel) -> AnyResult<()> {
     Ok(())
 }
 
-#[derive(Deserialize)]
+#[derive(Debug, PartialEq, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct Work {
     resource_id: i64,
     task_ids: Vec<i64>,
     actor_erp_id: Option<i64>,
-    #[serde(default)]
-    include_assigned: bool,
+    include_assigned: Option<bool>,
 }
 
 fn numeric(id: i64) -> bool {
     (1..=9_007_199_254_740_991).contains(&id)
 }
 
+enum WorkRead {
+    Items(Vec<Value>),
+    Error(&'static str, u16),
+}
+
 pub async fn read(db: &PgPool, body: Value) -> Result<Value, sqlx::Error> {
+    read_with(body, |work| query_work(db, work)).await
+}
+
+async fn read_with<F, Fut>(body: Value, reader: F) -> Result<Value, sqlx::Error>
+where
+    F: FnOnce(Work) -> Fut,
+    Fut: Future<Output = Result<WorkRead, sqlx::Error>>,
+{
     let invalid = json!({"error":"Некорректный запрос работ исполнителя","status":400});
-    if body.get("actorErpId").is_some_and(Value::is_null) {
+    if ["actorErpId", "includeAssigned"]
+        .iter()
+        .any(|key| body.get(key).is_some_and(Value::is_null))
+    {
         return Ok(invalid);
     }
     let Ok(work) = serde_json::from_value::<Work>(body) else {
@@ -89,11 +104,20 @@ pub async fn read(db: &PgPool, body: Value) -> Result<Value, sqlx::Error> {
         || work.task_ids.iter().any(|&id| !numeric(id))
         || work
             .actor_erp_id
-            .is_some_and(|id| !numeric(id) || work.include_assigned)
-        || (work.task_ids.is_empty() && !work.include_assigned)
+            .is_some_and(|id| !numeric(id) || work.include_assigned == Some(true))
+        || (work.task_ids.is_empty() && work.include_assigned != Some(true))
     {
         return Ok(invalid);
     }
+    Ok(match reader(work).await? {
+        WorkRead::Items(items) => json!({"items":items}),
+        WorkRead::Error(message, status) => json!({"error":message,"status":status}),
+    })
+}
+pub fn resources(ids: &[i32]) -> Value {
+    json!({"resourceIds":ids})
+}
+async fn query_work(db: &PgPool, work: Work) -> Result<WorkRead, sqlx::Error> {
     let mut tx = db.begin().await?;
     sqlx::query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ")
         .execute(&mut *tx)
@@ -105,7 +129,7 @@ pub async fn read(db: &PgPool, body: Value) -> Result<Value, sqlx::Error> {
                 .fetch_optional(&mut *tx)
                 .await?;
         let Some(user) = id else {
-            return Ok(json!({"error":"Пользователь доски не найден","status":403}));
+            return Ok(WorkRead::Error("Пользователь доски не найден", 403));
         };
         let rows=sqlx::query_as::<_,(i32,i32,Option<Value>,bool,bool,bool,bool)>(r#"SELECT t.id,b.id,p.task_permissions,
             p.created_by_id=$2 OR EXISTS(SELECT FROM project_members WHERE project_id=p.id AND user_id=$2),
@@ -120,10 +144,10 @@ pub async fn read(db: &PgPool, body: Value) -> Result<Value, sqlx::Error> {
             let Some((_, board, permissions, access, controller, responsible, assigned)) =
                 rows.get(id)
             else {
-                return Ok(json!({"error":"Задача не найдена","status":404}));
+                return Ok(WorkRead::Error("Задача не найдена", 404));
             };
             if !access {
-                return Ok(json!({"error":"Проект не найден","status":404}));
+                return Ok(WorkRead::Error("Проект не найден", 404));
             }
             let permissions = permissions.as_ref().unwrap_or(&Value::Null);
             let rules = permissions["boards"]
@@ -143,9 +167,10 @@ pub async fn read(db: &PgPool, body: Value) -> Result<Value, sqlx::Error> {
                 .iter()
                 .any(|(role, has)| *has && rules[role]["canEditAttributes"] != false)
             {
-                return Ok(
-                    json!({"error":"Ваша роль не может изменять атрибуты этой задачи","status":403}),
-                );
+                return Ok(WorkRead::Error(
+                    "Ваша роль не может изменять атрибуты этой задачи",
+                    403,
+                ));
             }
         }
     }
@@ -158,9 +183,9 @@ pub async fn read(db: &PgPool, body: Value) -> Result<Value, sqlx::Error> {
         AND CASE WHEN p.show_in_production AND cardinality(p.production_in_progress_column_ids)>0 THEN c.id=ANY(p.production_in_progress_column_ids)
         ELSE c.status IS NOT DISTINCT FROM 'in_progress' END
         AND t.time_norm_minutes>0 AND ($2 OR t.id=ANY($3)) ORDER BY t.id"#)
-        .bind(work.resource_id.to_string()).bind(work.include_assigned).bind(&work.task_ids).fetch_all(&mut *tx).await?;
+        .bind(work.resource_id.to_string()).bind(work.include_assigned.unwrap_or(false)).bind(&work.task_ids).fetch_all(&mut *tx).await?;
     tx.commit().await?;
-    Ok(json!({"items":rows.into_iter().map(dates).collect::<Vec<_>>()}))
+    Ok(WorkRead::Items(rows.into_iter().map(dates).collect()))
 }
 
 #[derive(Deserialize)]
@@ -225,3 +250,6 @@ pub async fn apply_dates(db: &PgPool, body: Value) -> Result<(), ProjectionError
     tx.commit().await?;
     Ok(())
 }
+
+#[cfg(test)]
+mod provider_reference;

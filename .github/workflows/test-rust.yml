@@ -11,7 +11,12 @@ jobs:
       BOARD_RUST_TEST_DATABASE_URL: postgresql://boardqa:board-local@127.0.0.1:55471/board_rust_test
       BOARD_RUST_TEST_RABBITMQ_URL: amqp://boardqa:board-local@127.0.0.1:55671/board_rust_test
       BOARD_RUST_TEST_MINIO_URL: http://127.0.0.1:55901
+      REDIS_TEST_URL: redis://127.0.0.1:56371/13
     services:
+      redis:
+        image: redis:7-alpine
+        ports: ["127.0.0.1:56371:6379"]
+        options: --health-cmd "redis-cli ping" --health-interval 5s --health-timeout 3s --health-retries 24
       postgres:
         image: postgres:17-alpine
         ports: ["127.0.0.1:55471:5432"]
@@ -45,4 +50,12 @@ jobs:
       - run: rustup toolchain install 1.97.1 --profile minimal --component rustfmt --component clippy
       - run: cargo +1.97.1 fmt --all -- --check
       - run: cargo +1.97.1 clippy --locked --all-targets -j 2 -- -D warnings
+      - name: Verify native tests against the TypeScript reference catalog
+        shell: bash
+        run: |
+          set -euo pipefail
+          cargo +1.97.1 test --locked -j 2 -- --list | sed -n 's/: test$//p' | LC_ALL=C sort > "$RUNNER_TEMP/board-native-tests"
+          awk -F '\t' 'NR > 2 { if (NF != 4 || seen[$4]++ || cases[$1, $2]++) exit 1; print $4 } END { if (NR != 560) exit 1 }' rust/tests/reference/cases.tsv | LC_ALL=C sort > "$RUNNER_TEMP/board-reference-tests"
+          missing=$(LC_ALL=C comm -23 "$RUNNER_TEMP/board-reference-tests" "$RUNNER_TEMP/board-native-tests")
+          if [[ -n "$missing" ]]; then echo "$missing"; exit 1; fi
       - run: cargo +1.97.1 test --locked --no-fail-fast -j 2 -- --include-ignored --test-threads=1

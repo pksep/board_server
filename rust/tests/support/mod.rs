@@ -169,6 +169,7 @@ impl TestDb {
         let mut child = Command::new(env!("CARGO_BIN_EXE_board-server"))
             .env("DATABASE_URL", database.as_str())
             .env("RABBITMQ_URL", self.rabbit.as_str())
+            .env("REDIS_URL", "")
             .env("MINIO_DISABLED", "false")
             .env("MINIO_ENDPOINT", "127.0.0.1")
             .env("MINIO_PORT", endpoint.port().unwrap().to_string())

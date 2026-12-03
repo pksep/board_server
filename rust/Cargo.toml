@@ -30,3 +30,11 @@ tower = { version = "0.5", features = ["util"] }
 socketioxide = {version="0.18", features=["extensions"]}
 sqlx = { version = "0.8.6", default-features = false, features = ["postgres", "runtime-tokio", "tls-rustls-ring-native-roots", "json"] }
 tokio = { version = "1", features = ["macros", "rt-multi-thread", "time", "signal"] }
+redis = { version = "1.8", default-features = false, features = ["tokio-rustls-comp", "connection-manager"] }
+async-trait = "0.1"
+
+[dev-dependencies]
+aws-lc-rs = "1"
+tokio-tungstenite = "0.30"
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", default-features = false, features = ["registry"] }

@@ -147,7 +147,7 @@ async fn respond(
         })
     } else {
         match resource_ids(db).await {
-            Ok(ids) => json!({"resourceIds":ids}),
+            Ok(ids) => planning::resources(&ids),
             Err(error) => {
                 // An empty list would incorrectly remove valid executors from planning.
                 eprintln!("Resource query failed: {error}");
@@ -240,11 +240,31 @@ async fn main() -> Result<()> {
         admin::seed(&db).await?;
     }
     let auth = auth::Auth::from_env()?;
-    let (socket, rt) = realtime::Realtime::new(
+    let (socket, mut rt) = realtime::Realtime::new(
         db.clone(),
         auth.clone(),
         env::var("BOARD_SOCKET_PATH").unwrap_or_else(|_| "/api/socket.io".into()),
     );
+    if let Some(url) = env::var("REDIS_URL").ok().filter(|v| !v.is_empty()) {
+        let database = reqwest::Url::parse(&database_url)?;
+        let redis = reqwest::Url::parse(&url).map_err(|_| anyhow::anyhow!("Invalid Redis URL"))?;
+        let channel = env::var("BOARD_SOCKET_REDIS_KEY")
+            .ok()
+            .filter(|s| !s.is_empty())
+            .unwrap_or_else(|| {
+                format!(
+                    "board-socket:{}{}:{}",
+                    format_args!(
+                        "{}{}",
+                        database.host_str().unwrap_or(""),
+                        database.port().map(|v| format!(":{v}")).unwrap_or_default()
+                    ),
+                    database.path(),
+                    redis.path()
+                )
+            });
+        rt.connect_redis(&url, channel).await?;
+    }
     let connection = std::sync::Arc::new(
         Connection::connect(&broker_url, ConnectionProperties::default()).await?,
     );

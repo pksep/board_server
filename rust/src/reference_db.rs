@@ -45,7 +45,9 @@ where
     })
     .catch_unwind()
     .await;
-    sqlx::query(&format!("DROP DATABASE {name}"))
+    // A server-side connection can still be winding down after its client closes.
+    // This database belongs solely to this invocation and uses a generated UUID.
+    sqlx::query(&format!("DROP DATABASE {name} WITH (FORCE)"))
         .execute(&admin)
         .await?;
     admin.close().await;

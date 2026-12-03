@@ -244,8 +244,7 @@ pub async fn relocate(
     if !events.is_empty() {
         planning::invalidate(&mut tx).await?;
     }
-    tx.commit().await?;
-    write::emit_events(&app, events).await;
+    crate::activity::commit_events(tx, &app.realtime, events).await?;
     if cross_board {
         let payload = json!({"task":row,"taskIds":tasks,"fromProjectId":src.project,"toProjectId":dest.project,"fromBoardId":src.board,
             "toBoardId":dest.board,"fromColumnId":src.column,"toColumnId":dest.column,"order":order});
@@ -282,8 +281,7 @@ pub async fn delete(
     )
     .await?;
     planning::invalidate(&mut tx).await?;
-    tx.commit().await?;
-    write::emit_events(&app, vec![event]).await;
+    crate::activity::commit_events(tx, &app.realtime, vec![event]).await?;
     app.realtime
         .board(ctx.board, "task:deleted", &json!({"id":id}))
         .await;
@@ -340,9 +338,9 @@ pub async fn restore(
         planning::invalidate(&mut tx).await?;
     }
     let row = write::result(&mut tx, id, &ctx).await?;
-    tx.commit().await?;
-    if !events.is_empty() {
-        write::emit_events(&app, events).await;
+    let restored = !events.is_empty();
+    crate::activity::commit_events(tx, &app.realtime, events).await?;
+    if restored {
         app.realtime.board(ctx.board, "task:created", &row).await;
     }
     Ok((StatusCode::CREATED, Json(row)))

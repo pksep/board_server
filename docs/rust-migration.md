@@ -19,24 +19,32 @@
 
 Перед переключением проверить `board-server migrate status` на копии базы. При поставке остановить прежний сервер до запуска нового потребителя очередей. Старт применяет ожидающие миграции. Для отката приложения можно вернуть предыдущий образ, сохранив журнал и таблицы. Команда `migrate down` меняет схему и требует отдельной проверки данных и резервной копии.
 
+## Связь открытых вкладок
+
+Один сервер рассылает события открытым вкладкам напрямую. При явно заданном `REDIS_URL` он также передаёт события через Redis. Для отдельных окружений на общей базе Redis можно задать разные каналы через `BOARD_SOCKET_REDIS_KEY`. После восстановления связи сервер предлагает вкладкам перечитать данные.
+
 ## Изолированный прогон
+
+В [таблице соответствия](../rust/tests/reference/cases.tsv) для каждого из 558 исходных тестов из 52 наборов на коммите `b03509c` указано имя проверки на Rust. Отдельный тестовый Redis нужен для трёх проверок доставки, повторного подключения и остановки сервера.
 
 Команды для PowerShell создают отдельные зависимости, доступные только с этого компьютера. Дождитесь готовности сервисов. Имена базы и виртуального хоста RabbitMQ должны начинаться с `board_rust_test`. Тесты создают временную базу, запускают сервер на случайном порту и используют отдельный бакет. Локальные заменители отвечают за внешние ERP API и Huly.
 
 ```powershell
 docker run --rm -d --name board-rust-pg -p 127.0.0.1:55471:5432 -e POSTGRES_USER=boardqa -e POSTGRES_PASSWORD=board-local -e POSTGRES_DB=board_rust_test postgres:17-alpine
 docker run --rm -d --name board-rust-rabbit -p 127.0.0.1:55671:5672 -e RABBITMQ_DEFAULT_USER=boardqa -e RABBITMQ_DEFAULT_PASS=board-local -e RABBITMQ_DEFAULT_VHOST=board_rust_test rabbitmq:4-alpine
+docker run --rm -d --name board-rust-redis -p 127.0.0.1:56371:6379 redis:7-alpine
 docker build -t board-test-minio -f docker/minio.Dockerfile docker
 docker run --rm -d --name board-rust-store -p 127.0.0.1:55901:9000 -e MINIO_ROOT_USER=boardqa -e MINIO_ROOT_PASSWORD=local-board-qa-store -e MINIO_REGION_NAME=sep-1 board-test-minio server /data
 
 $env:BOARD_RUST_TEST_DATABASE_URL = 'postgresql://boardqa:board-local@127.0.0.1:55471/board_rust_test'
 $env:BOARD_RUST_TEST_RABBITMQ_URL = 'amqp://boardqa:board-local@127.0.0.1:55671/board_rust_test'
 $env:BOARD_RUST_TEST_MINIO_URL = 'http://127.0.0.1:55901'
+$env:REDIS_TEST_URL = 'redis://127.0.0.1:56371/13'
 cargo fmt --all -- --check
 cargo clippy --locked --all-targets -j 2 -- -D warnings
 cargo test --locked --no-fail-fast -j 2 -- --include-ignored --test-threads=1
 docker build -t board-server:local .
-docker stop board-rust-pg board-rust-rabbit board-rust-store
+docker stop board-rust-pg board-rust-rabbit board-rust-store board-rust-redis
 ```
 
 Пользовательские сценарии в браузере и проверка против настоящего ERP-клиента требуют отдельного ERP-окружения. Предыдущие браузерные сценарии доступны в истории репозитория на коммите `b03509c` в каталоге `scripts/board-regression`.

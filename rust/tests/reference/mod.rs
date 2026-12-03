@@ -190,6 +190,7 @@ mod access_tokens;
 mod accounts;
 mod activity_feed;
 mod archive;
+mod broker;
 mod columns;
 mod comment_responses;
 mod counters;

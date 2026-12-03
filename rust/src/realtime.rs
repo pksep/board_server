@@ -7,16 +7,26 @@ use socketioxide::{
     layer::SocketIoLayer,
 };
 use sqlx::PgPool;
-use std::time::Duration;
+use std::{sync::Arc, time::Duration};
+#[cfg(test)]
+mod gateway_reference;
+mod redis_bus;
+#[cfg(test)]
+mod redis_reference;
+#[cfg(test)]
+pub(crate) mod socket_fixture;
+use redis_bus::{Broadcast, RedisBus};
 
 #[derive(Clone)]
 pub struct Realtime {
     io: SocketIo,
+    bus: Option<Arc<RedisBus>>,
     db: PgPool,
-    auth: Auth,
+    auth: Arc<dyn SocketAuth>,
+    stop: tokio::sync::watch::Sender<bool>,
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, serde::Serialize, serde::Deserialize)]
 enum Room {
     Board(i32),
     Project(i32),
@@ -41,15 +51,54 @@ impl Room {
     }
 }
 
-async fn valid(socket: &SocketRef, db: &PgPool, auth: &Auth) -> bool {
+#[async_trait::async_trait]
+trait SocketAuth: Send + Sync {
+    fn central_enabled(&self) -> bool;
+    async fn connect(
+        &self,
+        db: &PgPool,
+        h: &axum::http::HeaderMap,
+    ) -> crate::http::ApiResult<Session>;
+    async fn revalidate(
+        &self,
+        db: &PgPool,
+        s: &Session,
+        h: &axum::http::HeaderMap,
+    ) -> crate::http::ApiResult<i32>;
+}
+#[async_trait::async_trait]
+impl SocketAuth for Auth {
+    fn central_enabled(&self) -> bool {
+        Auth::central_enabled(self)
+    }
+    async fn connect(
+        &self,
+        db: &PgPool,
+        h: &axum::http::HeaderMap,
+    ) -> crate::http::ApiResult<Session> {
+        self.socket_session(db, h).await
+    }
+    async fn revalidate(
+        &self,
+        db: &PgPool,
+        s: &Session,
+        h: &axum::http::HeaderMap,
+    ) -> crate::http::ApiResult<i32> {
+        self.revalidate_socket(db, s, h).await
+    }
+}
+async fn valid(socket: &SocketRef, db: &PgPool, auth: &dyn SocketAuth) -> bool {
     let Some(session) = socket.extensions.get::<Session>() else {
         return false;
     };
-    match auth.socket_session(db, &socket.req_parts().headers).await {
-        Ok(current) if current.id == session.id => true,
+    match auth
+        .revalidate(db, &session, &socket.req_parts().headers)
+        .await
+    {
+        Ok(current) if current == session.id => true,
         Err(e) if e.0.is_server_error() => false,
         _ => {
-            let _ = socket.emit("auth:revoked", &());
+            let _ = socket.emit("auth:revoked", &[(); 0]);
             let _ = socket.clone().disconnect();
             false
         }
@@ -58,38 +107,45 @@ async fn valid(socket: &SocketRef, db: &PgPool, auth: &Auth) -> bool {
 
 impl Realtime {
     pub async fn close(&self) {
+        self.stop.send_replace(true);
+        if let Some(bus) = &self.bus {
+            bus.close().await;
+        }
         self.io.close().await;
     }
 
     pub fn new(db: PgPool, auth: Auth, path: String) -> (SocketIoLayer, Self) {
+        Self::with_auth(db, Arc::new(auth), path)
+    }
+    fn with_auth(db: PgPool, auth: Arc<dyn SocketAuth>, path: String) -> (SocketIoLayer, Self) {
+        let (stop, mut stopped) = tokio::sync::watch::channel(false);
         let (layer, io) = SocketIo::builder().req_path(path).build_layer();
         let service = Self {
             io: io.clone(),
+            bus: None,
+            stop,
             auth: auth.clone(),
             db: db.clone(),
         };
         io.ns("/board",move|socket:SocketRef|{
             let (db,auth)=(db.clone(),auth.clone());
-            async move {
-                let Ok(session)=auth.socket_session(&db,&socket.req_parts().headers).await else{
-                    let _=socket.disconnect();return
-                };
-                socket.join(format!("user:{}",session.id));
-                socket.extensions.insert(session.clone());
-                for (key,is_board,join) in [("board:join",true,true),("board:leave",true,false),("project:join",false,true),("project:leave",false,false)] {
+            async move{
+                for (key,is_board,join) in [("board:join",true,true),("board:leave",true,false),("project:join",false,true),("project:leave",false,false)]{
                     let (db,auth)=(db.clone(),auth.clone());
-                    let user_id=session.id;
                     socket.on(key,move|s:SocketRef,Data(body):Data<Value>|{
                         let (db,auth)=(db.clone(),auth.clone());
-                        async move {
+                        async move{
+                            let Some(session)=s.extensions.get::<Session>() else{
+                                let _=s.emit("error",&json!({"message":"Не авторизован"}));return
+                            };
                             let field=if is_board{"boardId"}else{"projectId"};
-                            let Some(id)=body[field].as_i64().and_then(|i|i32::try_from(i).ok()).filter(|i|*i>0) else{
+                            let Some(id)=body[field].as_i64().and_then(|i|i32::try_from(i).ok()).filter(|id|*id>0) else{
                                 let _=s.emit("error",&json!({"message":format!("{field} is required and must be a number")}));return
                             };
                             let room=if is_board{Room::Board(id)}else{Room::Project(id)};
-                            if join {
-                                if !valid(&s,&db,&auth).await{return}
-                                if !room.can_read(user_id,&db).await.unwrap_or(false){
+                            if join{
+                                if !valid(&s,&db,auth.as_ref()).await{return}
+                                if !room.can_read(session.id,&db).await.unwrap_or(false){
                                     let _=s.emit("error",&json!({"message":if is_board{"Доска не найдена"}else{"Проект не найден"}}));return
                                 }
                                 s.join(room.name());
@@ -99,21 +155,19 @@ impl Realtime {
                         }
                     });
                 }
-                let _=socket.emit("activity:ready",&());
+                let Ok(session)=auth.connect(&db,&socket.req_parts().headers).await else{let _=socket.disconnect();return;};
+                socket.join(format!("user:{}",session.id));
+                socket.extensions.insert(session);
+                let _=socket.emit("activity:ready",&[();0]);
             }
         });
         if service.auth.central_enabled() {
             let watcher = service.clone();
             tokio::spawn(async move {
                 loop {
-                    tokio::time::sleep(Duration::from_secs(10)).await;
-                    if let Some(ns) = watcher.io.of("/board") {
-                        let service = &watcher;
-                        stream::iter(ns.sockets())
-                            .for_each_concurrent(8, |s| async move {
-                                valid(&s, &service.db, &service.auth).await;
-                            })
-                            .await;
+                    tokio::select! {
+                        _=stopped.changed()=>break,
+                        _=tokio::time::sleep(Duration::from_secs(10))=>watcher.revalidate_connections().await,
                     }
                 }
             });
@@ -121,10 +175,37 @@ impl Realtime {
         (layer, service)
     }
 
+    async fn revalidate_connections(&self) {
+        if let Some(ns) = self.io.of("/board") {
+            stream::iter(ns.sockets())
+                .for_each_concurrent(8, |s| async move {
+                    valid(&s, &self.db, self.auth.as_ref()).await;
+                })
+                .await;
+        }
+    }
+    pub async fn connect_redis(&mut self, url: &str, key: String) -> anyhow::Result<()> {
+        self.bus = Some(Arc::new(RedisBus::connect(url, key, self.clone()).await?));
+        Ok(())
+    }
+
     pub async fn board(&self, id: i32, event: &'static str, data: &Value) {
         self.emit(Room::Board(id), event, data).await;
     }
     pub async fn relocated(&self, source: i32, destination: i32, tasks: &[i32], payload: &Value) {
+        if let Some(bus) = &self.bus {
+            bus.publish(Broadcast::Relocated {
+                source,
+                destination,
+                tasks: tasks.into(),
+                payload: payload.clone(),
+            })
+            .await;
+        }
+        self.local_relocated(source, destination, tasks, payload)
+            .await;
+    }
+    async fn local_relocated(&self, source: i32, destination: i32, tasks: &[i32], payload: &Value) {
         let Some(ns) = self.io.of("/board") else {
             return;
         };
@@ -136,7 +217,7 @@ impl Realtime {
                 let Some(session) = socket.extensions.get::<Session>() else {
                     return;
                 };
-                if !valid(&socket, &self.db, &self.auth).await {
+                if !valid(&socket, &self.db, self.auth.as_ref()).await {
                     return;
                 }
                 let rooms = socket.rooms();
@@ -163,11 +244,14 @@ impl Realtime {
         self.notify(None, "user:availability", &json!({"id":id,"ban":ban}))
             .await;
     }
-    pub async fn activity(&self, users: &[i32], read_only: bool, event: i32) {
+    pub async fn activity(&self, users: &[i32], read_only: bool, event: impl Into<Option<i32>>) {
         let payload = if read_only {
             json!({"readOnly":true})
         } else {
-            json!({"eventId":event})
+            event
+                .into()
+                .map(|id| json!({"eventId":id}))
+                .unwrap_or(Value::Null)
         };
         if !users.is_empty() {
             self.notify(Some(users), "activity:changed", &payload).await;
@@ -177,7 +261,18 @@ impl Realtime {
                 .await;
         }
     }
-    async fn notify(&self, users: Option<&[i32]>, event: &'static str, payload: &Value) {
+    async fn notify(&self, users: Option<&[i32]>, event: &str, payload: &Value) {
+        if let Some(bus) = &self.bus {
+            bus.publish(Broadcast::Notify {
+                users: users.map(<[i32]>::to_vec),
+                event: event.into(),
+                payload: payload.clone(),
+            })
+            .await;
+        }
+        self.local_notify(users, event, payload).await;
+    }
+    async fn local_notify(&self, users: Option<&[i32]>, event: &str, payload: &Value) {
         if let Some(ns) = self.io.of("/board") {
             stream::iter(ns.sockets())
                 .for_each_concurrent(8, |s| async move {
@@ -185,9 +280,13 @@ impl Realtime {
                         s.extensions
                             .get::<Session>()
                             .is_some_and(|u| ids.contains(&u.id))
-                    }) && valid(&s, &self.db, &self.auth).await
+                    }) && valid(&s, &self.db, self.auth.as_ref()).await
                     {
-                        let _ = s.emit(event, payload);
+                        if payload.is_null() {
+                            let _ = s.emit(event, &[(); 0]);
+                        } else {
+                            let _ = s.emit(event, payload);
+                        }
                     }
                 })
                 .await;
@@ -196,7 +295,18 @@ impl Realtime {
     pub async fn project(&self, id: i32, event: &'static str, data: &Value) {
         self.emit(Room::Project(id), event, data).await;
     }
-    async fn emit(&self, room: Room, event: &'static str, data: &Value) {
+    async fn emit(&self, room: Room, event: &str, data: &Value) {
+        if let Some(bus) = &self.bus {
+            bus.publish(Broadcast::Room {
+                room,
+                event: event.into(),
+                payload: data.clone(),
+            })
+            .await;
+        }
+        self.local_emit(room, event, data).await;
+    }
+    async fn local_emit(&self, room: Room, event: &str, data: &Value) {
         let Some(ns) = self.io.of("/board") else {
             return;
         };
@@ -205,7 +315,7 @@ impl Realtime {
                 let Some(session) = s.extensions.get::<Session>() else {
                     return;
                 };
-                if !valid(&s, &self.db, &self.auth).await {
+                if !valid(&s, &self.db, self.auth.as_ref()).await {
                     return;
                 }
                 match room.can_read(session.id, &self.db).await {

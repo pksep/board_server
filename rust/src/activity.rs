@@ -171,6 +171,18 @@ pub async fn mark(
     Ok(Json(json!({"throughEventId":through})))
 }
 
+pub async fn commit_events(
+    tx: sqlx::Transaction<'_, sqlx::Postgres>,
+    rt: &Realtime,
+    events: Vec<(i32, Vec<i32>)>,
+) -> Result<(), sqlx::Error> {
+    tx.commit().await?;
+    for (event, users) in events {
+        rt.activity(&users, false, event).await;
+    }
+    Ok(())
+}
+
 pub struct Event<'a> {
     pub project: i32,
     pub task: i32,
@@ -278,7 +290,9 @@ pub async fn comment(db: &PgPool, rt: &Realtime, body: Value) -> Result<bool, sq
         },
     )
     .await?;
-    tx.commit().await?;
-    rt.activity(&people, false, id).await;
+    commit_events(tx, rt, vec![(id, people)]).await?;
     Ok(true)
 }
+
+#[cfg(test)]
+mod reference;

@@ -1,8 +1,8 @@
 use super::*;
-async fn page(t: &Case, q: &str) -> Result<Value> {
+pub(super) async fn page(t: &Case, q: &str) -> Result<Value> {
     t.get(&format!("/tasks/personal?{q}")).await
 }
-async fn counter_ids(t: &Case, q: &str) -> Result<Value> {
+pub(super) async fn counter_ids(t: &Case, q: &str) -> Result<Value> {
     Ok(t.get(&format!("/tasks/personal/comment-counters?{q}"))
         .await?["taskIds"]
         .clone())
@@ -17,16 +17,16 @@ async fn outsider(t: &Case, q: &str) -> Result<Value> {
     )
     .await
 }
-fn items(p: &Value) -> &Vec<Value> {
+pub(super) fn items(p: &Value) -> &Vec<Value> {
     p["items"].as_array().unwrap()
 }
-fn task_ids(p: &Value) -> Vec<i64> {
+pub(super) fn task_ids(p: &Value) -> Vec<i64> {
     items(p)
         .iter()
         .map(|v| v["task"]["id"].as_i64().unwrap())
         .collect()
 }
-fn item(p: &Value, id: i64) -> &Value {
+pub(super) fn item(p: &Value, id: i64) -> &Value {
     items(p).iter().find(|r| r["task"]["id"] == id).unwrap()
 }
 async fn progress(t: &Case, scope: &str) -> Result<()> {

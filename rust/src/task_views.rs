@@ -37,6 +37,9 @@ pub async fn gantt(
     }
     Ok(Json(result))
 }
+
+#[cfg(test)]
+mod performance_reference;
 pub async fn workload(State(app): Db, Query(params): Params) -> ApiResult<Json<Vec<Value>>> {
     let query =
         crate::workload_query::WorkloadQuery::parse(&Filters(params)).map_err(|_| INVALID)?;

@@ -107,11 +107,6 @@ pub async fn allocate(db: &mut PgConnection, project: i32, count: i32) -> ApiRes
         JOIN board_columns c ON c.id=t.column_id JOIN boards b ON b.id=c.board_id WHERE b.project_id=$1),0))+$2,"updatedAt"=now()
         WHERE id=$1 RETURNING task_counter-$2+1"#).bind(project).bind(count).fetch_one(db).await?)
 }
-pub async fn emit_events(app: &App, events: Vec<(i32, Vec<i32>)>) {
-    for (id, users) in events {
-        app.realtime.activity(&users, false, id).await;
-    }
-}
 async fn relations(db: &mut PgConnection, id: i32, state: &Value, body: &Value) -> ApiResult<()> {
     if body.get("assigneeIds").is_some() {
         let selected = ids(&state["assigneeIds"])?;
@@ -213,8 +208,7 @@ async fn create_inner(
     }
     let row = result(&mut tx, id, &ctx).await?;
     planning::invalidate(&mut tx).await?;
-    tx.commit().await?;
-    emit_events(app, events).await;
+    activity::commit_events(tx, &app.realtime, events).await?;
     app.realtime.board(ctx.board, "task:created", &row).await;
     Ok((StatusCode::CREATED, Json(row)))
 }
@@ -250,7 +244,11 @@ pub async fn update(
     // A concurrent deadline edit must see the same date-order check whichever writer locks first.
     if body.get("startDate").is_some()
         && body.get("dueDate").is_none()
-        && observed_due != before["dueDate"].as_str().and_then(crate::time::parse_date)
+        && observed_due.map(|date| date.timestamp_millis())
+            != before["dueDate"]
+                .as_str()
+                .and_then(crate::time::parse_date)
+                .map(|date| date.timestamp_millis())
     {
         validate_date_order(&state)?;
     }
@@ -279,8 +277,7 @@ pub async fn update(
         planning::invalidate(&mut tx).await?;
     }
     let row = result(&mut tx, task_id, &ctx).await?;
-    tx.commit().await?;
-    emit_events(&app, events).await;
+    activity::commit_events(tx, &app.realtime, events).await?;
     app.realtime.board(ctx.board, "task:updated", &row).await;
     Ok(Json(row))
 }
