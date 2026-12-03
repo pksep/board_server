@@ -1,5 +1,5 @@
 use crate::{
-    browse::{access, dates, snapshot},
+    browse::{dates, read_access, snapshot},
     http::{ApiError, ApiResult, Db, User},
 };
 use axum::{
@@ -24,7 +24,7 @@ async fn location(db: &mut PgConnection, id: i32, user: i32) -> ApiResult<Locati
         CASE WHEN c."deletedAt" IS NULL THEN jsonb_build_object('id',c.id,'boardId',b.id) END
         FROM tasks t JOIN board_columns c ON c.id=t.column_id JOIN boards b ON b.id=c.board_id WHERE t.id=$1"#)
         .bind(id).fetch_optional(&mut *db).await?.ok_or(ApiError(StatusCode::NOT_FOUND,"Задача не найдена"))?;
-    access(db, project, user).await?;
+    read_access(db, project, user).await?;
     Ok(Location {
         project,
         archived,
@@ -108,7 +108,7 @@ pub async fn board_tasks(
             .fetch_optional(&mut *tx)
             .await?
             .ok_or(ApiError(StatusCode::NOT_FOUND, "Доска не найдена"))?;
-    access(&mut tx, project, user.id).await?;
+    read_access(&mut tx, project, user.id).await?;
     let ids=sqlx::query_scalar(r#"SELECT t.id FROM tasks t JOIN board_columns c ON c.id=t.column_id WHERE c.board_id=$1 AND c."deletedAt" IS NULL
         AND t."deletedAt" IS NULL AND t.parent_task_id IS NULL ORDER BY t."order",t.id"#).bind(id).fetch_all(&mut *tx).await?;
     let mut result = cards(&mut tx, ids, false, false, project).await?;

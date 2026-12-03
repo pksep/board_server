@@ -203,7 +203,7 @@ pub async fn mark(
     Path(id): Path<i32>,
     headers: HeaderMap,
 ) -> ApiResult<(StatusCode, Json<Value>)> {
-    let mut db = app.db.begin().await?;
+    let mut db = crate::browse::snapshot(&app).await?;
     crate::tasks::check_access(&mut db, id, user.id).await?;
     db.commit().await?;
     Ok((

@@ -1,6 +1,6 @@
 use crate::{
     auth::Session,
-    browse::{access, dates, snapshot},
+    browse::{dates, read_access, snapshot},
     comments,
     filters::{Filters, INVALID},
     http::{ApiError, ApiResult, App, Db, User},
@@ -23,7 +23,7 @@ pub async fn gantt(
 ) -> ApiResult<Json<Value>> {
     let f = Filters(params);
     let mut db = snapshot(&app).await?;
-    access(&mut db, id, user.id).await?;
+    read_access(&mut db, id, user.id).await?;
     let mut result: Value = sqlx::query_scalar(include_str!("gantt.sql"))
         .bind(id)
         .bind(user.id)
@@ -192,7 +192,7 @@ pub async fn column(
     let mut tx = snapshot(&app).await?;
     let (project,board_archived)=sqlx::query_as::<_,(i32,bool)>(r#"SELECT b.project_id,b."deletedAt" IS NOT NULL FROM board_columns c JOIN boards b ON b.id=c.board_id
         WHERE c.id=$1 AND c."deletedAt" IS NULL AND ($2 OR b."deletedAt" IS NULL)"#).bind(id).bind(archive).fetch_optional(&mut *tx).await?.ok_or(ApiError(StatusCode::NOT_FOUND,"Колонка не найдена"))?;
-    access(&mut tx, project, user.id).await?;
+    read_access(&mut tx, project, user.id).await?;
     let search = q.search;
     let number = search
         .rsplit(|c: char| !c.is_ascii_digit())

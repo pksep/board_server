@@ -5,12 +5,13 @@ use serde_json::Value;
 use std::{sync::Arc, time::Duration};
 
 #[derive(Clone)]
-pub struct Rpc(pub Arc<Connection>);
+pub struct Rpc(pub tokio::sync::watch::Receiver<Option<Arc<Connection>>>);
 
 impl Rpc {
     // Each request owns its callback channel. Its exclusive queue is removed when the consumer closes.
     pub async fn preferences(&self, user: i64) -> Result<Value> {
-        let channel = self.0.create_channel().await?;
+        let connection = self.0.borrow().clone().context("RabbitMQ is unavailable")?;
+        let channel = connection.create_channel().await?;
         let result = tokio::time::timeout(Duration::from_secs(3), async {
             let queue = channel
                 .queue_declare(

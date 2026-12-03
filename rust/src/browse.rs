@@ -13,16 +13,30 @@ const BOARD_MISSING: ApiError = ApiError(StatusCode::NOT_FOUND, "Доска не
 const PROJECTS: &str = include_str!("projects.sql");
 const COLUMNS: &str = include_str!("columns.sql");
 
+const PROJECT_ACCESS: &str = r#"SELECT created_by_id=$2 FROM projects p WHERE id=$1 AND "deletedAt" IS NULL
+    AND (created_by_id=$2 OR EXISTS(SELECT FROM project_members WHERE project_id=p.id AND user_id=$2))"#;
+
+async fn project_access(db: &mut PgConnection, id: i32, user: i32, query: &str) -> ApiResult<bool> {
+    sqlx::query_scalar(query)
+        .bind(id)
+        .bind(user)
+        .fetch_optional(db)
+        .await?
+        .ok_or(PROJECT_MISSING)
+}
+
 pub async fn access(db: &mut PgConnection, id: i32, user: i32) -> ApiResult<bool> {
-    sqlx::query_scalar(r#"SELECT created_by_id=$2 FROM projects p WHERE id=$1 AND "deletedAt" IS NULL
-        AND (created_by_id=$2 OR EXISTS(SELECT FROM project_members WHERE project_id=p.id AND user_id=$2)) FOR SHARE OF p"#)
-        .bind(id).bind(user).fetch_optional(db).await?.ok_or(PROJECT_MISSING)
+    project_access(db, id, user, &format!("{PROJECT_ACCESS} FOR SHARE OF p")).await
+}
+
+pub async fn read_access(db: &mut PgConnection, id: i32, user: i32) -> ApiResult<bool> {
+    project_access(db, id, user, PROJECT_ACCESS).await
 }
 
 pub async fn snapshot(app: &App) -> ApiResult<Transaction<'_, Postgres>> {
     Ok(app
         .db
-        .begin_with("BEGIN ISOLATION LEVEL REPEATABLE READ")
+        .begin_with("BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY")
         .await?)
 }
 
@@ -193,7 +207,7 @@ pub async fn boards(
         return Err(ApiError(StatusCode::BAD_REQUEST, "Invalid pagination"));
     }
     let mut tx = snapshot(&app).await?;
-    access(&mut tx, id, user.id).await?;
+    read_access(&mut tx, id, user.id).await?;
     let offset = if query.limit.is_some() {
         query.offset.unwrap_or(0)
     } else {
@@ -231,7 +245,7 @@ async fn accessible_board(
         'createdAt',"createdAt",'updatedAt',"updatedAt",'deletedAt',"deletedAt") FROM boards WHERE id=$1 AND ($2 OR "deletedAt" IS NULL)"#)
         .bind(id).bind(archive).fetch_optional(&mut *db).await?;
     let (project, board) = row.ok_or(BOARD_MISSING)?;
-    access(db, project, user).await?;
+    read_access(db, project, user).await?;
     Ok(dates(board))
 }
 

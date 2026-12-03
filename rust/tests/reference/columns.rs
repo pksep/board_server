@@ -7,6 +7,27 @@ const OUTSIDER: &str = "qa.column-outsider.token";
 const BOARD: &str = "/boards/1/columns";
 const COLUMN: &str = "/columns/1";
 
+reference_test!(
+    column_read_while_project_counter_is_being_updated,
+    SETUP,
+    |t| {
+        let mut writer = t.db.begin().await?;
+        sqlx::query("UPDATE projects SET task_counter=task_counter+1 WHERE id=1")
+            .execute(&mut *writer)
+            .await?;
+        tokio::time::timeout(std::time::Duration::from_secs(3), async {
+            let path = "/columns/1/tasks?limit=50";
+            let page = t.request(Some(OWNER), Method::GET, path, None, 200).await?;
+            assert_eq!(page["total"], 0);
+            t.request(Some(OUTSIDER), Method::GET, path, None, 404)
+                .await?;
+            Ok::<_, anyhow::Error>(())
+        })
+        .await??;
+        writer.commit().await?;
+    }
+);
+
 async fn call(
     t: &Case,
     user: &str,

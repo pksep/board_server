@@ -1,4 +1,5 @@
-use std::{env, time::Duration};
+use std::{env, sync::Arc, time::Duration};
+use tokio::sync::watch;
 mod activity;
 mod admin;
 mod auth;
@@ -265,16 +266,47 @@ async fn main() -> Result<()> {
             });
         rt.connect_redis(&url, channel).await?;
     }
-    let connection = std::sync::Arc::new(
-        Connection::connect(&broker_url, ConnectionProperties::default()).await?,
-    );
-    let consumers_db = db.clone();
-    tokio::select! {
-        result = consume(consumers_db, &connection, &rt) => result?,
-        result = http::serve(db, auth, socket, rt.clone(), rpc::Rpc(connection.clone())) => result?,
+    let (broker, current) = watch::channel(None);
+    let result = tokio::select! {
+        result = http::serve(db.clone(), auth, socket, rt.clone(), rpc::Rpc(current)) => result,
+        () = run_broker(&broker_url, &db, &rt, &broker) => unreachable!(),
+    };
+    if let Some(connection) = broker.send_replace(None) {
+        close_broker(&connection).await;
     }
-    connection.close(200, "server stopping".into()).await?;
-    Ok(())
+    result
+}
+
+async fn close_broker(connection: &Connection) {
+    if connection.status().connected() {
+        let _ = tokio::time::timeout(
+            Duration::from_secs(3),
+            connection.close(200, "board disconnecting".into()),
+        )
+        .await;
+    }
+}
+
+async fn run_broker(
+    url: &str,
+    db: &PgPool,
+    rt: &realtime::Realtime,
+    broker: &watch::Sender<Option<Arc<Connection>>>,
+) {
+    loop {
+        match Connection::connect(url, ConnectionProperties::default()).await {
+            Ok(connection) => {
+                let connection = Arc::new(connection);
+                if let Err(error) = consume(db, &connection, rt, broker).await {
+                    eprintln!("Board message delivery interrupted: {error}");
+                }
+                broker.send_replace(None);
+                close_broker(&connection).await;
+            }
+            Err(error) => eprintln!("Board message broker unavailable: {error}"),
+        }
+        tokio::time::sleep(Duration::from_secs(5)).await;
+    }
 }
 
 async fn shutdown_signal() {
@@ -289,7 +321,12 @@ async fn shutdown_signal() {
     let _ = tokio::signal::ctrl_c().await;
 }
 
-async fn consume(db: PgPool, connection: &Connection, rt: &realtime::Realtime) -> Result<()> {
+async fn consume(
+    db: &PgPool,
+    connection: &Arc<Connection>,
+    rt: &realtime::Realtime,
+    broker: &watch::Sender<Option<Arc<Connection>>>,
+) -> Result<()> {
     let channel = connection.create_channel().await?;
     channel
         .exchange_declare(
@@ -305,13 +342,14 @@ async fn consume(db: PgPool, connection: &Connection, rt: &realtime::Realtime) -
     channel
         .confirm_select(ConfirmSelectOptions::default())
         .await?;
+    broker.send_replace(Some(connection.clone()));
     tokio::try_join!(
-        consume_route(connection, &db, rt, ROUTE),
-        consume_route(connection, &db, rt, planning::READ),
-        consume_route(connection, &db, rt, planning::DATES),
-        consume_route(connection, &db, rt, "user.*"),
-        consume_route(connection, &db, rt, activity::COMMENT),
-        planning::publisher(&db, &channel)
+        consume_route(connection, db, rt, ROUTE),
+        consume_route(connection, db, rt, planning::READ),
+        consume_route(connection, db, rt, planning::DATES),
+        consume_route(connection, db, rt, "user.*"),
+        consume_route(connection, db, rt, activity::COMMENT),
+        planning::publisher(db, &channel)
     )?;
     Ok(())
 }

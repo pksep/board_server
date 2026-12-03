@@ -70,7 +70,9 @@ impl App {
             enrich_comments: false,
             store: None,
             auth,
-            rpc: crate::rpc::Rpc(std::sync::Arc::new(connection)),
+            rpc: crate::rpc::Rpc(
+                tokio::sync::watch::channel(Some(std::sync::Arc::new(connection))).1,
+            ),
             realtime,
             directory_refresh: Default::default(),
             origins: vec![],
