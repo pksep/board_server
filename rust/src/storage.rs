@@ -52,6 +52,17 @@ fn base(s: &str) -> Result<String> {
     );
     Ok(url.origin().ascii_serialization())
 }
+struct Endpoints {
+    bucket: String,
+    internal_url: String,
+    public_url: String,
+    local_url: Option<String>,
+    offline: Vec<String>,
+}
+
+#[cfg(test)]
+mod reference;
+
 impl Store {
     pub async fn from_env() -> Result<Option<Self>> {
         if env::var("MINIO_DISABLED").as_deref() == Ok("true") {
@@ -66,6 +77,60 @@ impl Store {
             "board",
         );
         let path = env::var("MINIO_PATH_STYLE").as_deref() == Ok("true");
+        let scheme = if env::var("MINIO_USE_SSL").as_deref() == Ok("true") {
+            "https"
+        } else {
+            "http"
+        };
+        let internal_url = base(&format!(
+            "{scheme}://{}:{}",
+            env::var("MINIO_ENDPOINT")?,
+            env::var("MINIO_PORT")?
+        ))?;
+        let public_url = base(&env::var("MINIO_PUBLIC_BASE_URL")?)?;
+        let local_url = env::var("MINIO_LOCAL_BASE_URL")
+            .ok()
+            .filter(|s| !s.is_empty())
+            .map(|s| base(&s))
+            .transpose()?;
+        let offline = env::var("ERP_CLIENT_OFFLINE_HOST")
+            .unwrap_or_default()
+            .split(',')
+            .filter_map(|s| {
+                let raw = s.trim();
+                Url::parse(&if raw.contains("://") {
+                    raw.into()
+                } else {
+                    format!("http://{raw}")
+                })
+                .ok()?
+                .host_str()
+                .map(str::to_lowercase)
+            })
+            .collect();
+        Self::connect(
+            Endpoints {
+                bucket,
+                internal_url,
+                public_url,
+                local_url,
+                offline,
+            },
+            creds,
+            path,
+        )
+        .await
+        .map(Some)
+    }
+
+    async fn connect(endpoints: Endpoints, creds: Credentials, path: bool) -> Result<Self> {
+        let Endpoints {
+            bucket,
+            internal_url,
+            public_url,
+            local_url,
+            offline,
+        } = endpoints;
         let build = |url: &str, region: &str| {
             Client::from_conf(
                 Builder::new()
@@ -77,16 +142,6 @@ impl Store {
                     .build(),
             )
         };
-        let scheme = if env::var("MINIO_USE_SSL").as_deref() == Ok("true") {
-            "https"
-        } else {
-            "http"
-        };
-        let internal_url = base(&format!(
-            "{scheme}://{}:{}",
-            env::var("MINIO_ENDPOINT")?,
-            env::var("MINIO_PORT")?
-        ))?;
         let probe = build(&internal_url, "us-east-1");
         let region = match probe.get_bucket_location().bucket(&bucket).send().await {
             Ok(r) => r
@@ -120,28 +175,7 @@ impl Store {
             .send()
             .await
             .context("configure board file downloads")?;
-        let public_url = base(&env::var("MINIO_PUBLIC_BASE_URL")?)?;
-        let local_url = env::var("MINIO_LOCAL_BASE_URL")
-            .ok()
-            .filter(|s| !s.is_empty())
-            .map(|s| base(&s))
-            .transpose()?;
-        let offline = env::var("ERP_CLIENT_OFFLINE_HOST")
-            .unwrap_or_default()
-            .split(',')
-            .filter_map(|s| {
-                let raw = s.trim();
-                Url::parse(&if raw.contains("://") {
-                    raw.into()
-                } else {
-                    format!("http://{raw}")
-                })
-                .ok()?
-                .host_str()
-                .map(str::to_lowercase)
-            })
-            .collect();
-        Ok(Some(Self {
+        Ok(Self {
             bucket,
             internal,
             public: build(&public_url, &region),
@@ -149,7 +183,7 @@ impl Store {
             public_url,
             local_url,
             offline,
-        }))
+        })
     }
     async fn link(&self, headers: &HeaderMap, key: &str) -> ApiResult<(String, String)> {
         let host = headers
@@ -183,6 +217,11 @@ impl Store {
             signed.uri().to_string(),
             format!("{url}/{}/{key}", self.bucket),
         ))
+    }
+    async fn presigned_upload(&self, headers: &HeaderMap, file: &File) -> ApiResult<Value> {
+        let key = format!("task-content/{}.{}", Uuid::new_v4(), file.suffix());
+        let (signed, public) = self.link(headers, &key).await?;
+        Ok(json!({"objectName":key,"presignedUrl":signed,"publicUrl":public}))
     }
     pub async fn cleanup(self, db: PgPool) {
         loop {
@@ -277,11 +316,9 @@ pub async fn presign(
     if file.size == 0 {
         return Err(INVALID);
     }
-    let key = format!("task-content/{}.{}", Uuid::new_v4(), file.suffix());
-    let (signed, public) = store(&app)?.link(&headers, &key).await?;
     Ok((
         StatusCode::CREATED,
-        Json(json!({"objectName":key,"presignedUrl":signed,"publicUrl":public})),
+        Json(store(&app)?.presigned_upload(&headers, &file).await?),
     ))
 }
 pub async fn upload(State(app): Db, mut form: Multipart) -> ApiResult<(StatusCode, Json<Value>)> {

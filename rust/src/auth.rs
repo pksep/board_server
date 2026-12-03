@@ -77,7 +77,10 @@ pub(crate) fn cookie_values(headers: &HeaderMap, name: &str) -> Vec<String> {
     values
 }
 
-fn candidates(headers: &HeaderMap, parsed_access_cookie: Option<&str>) -> ApiResult<Vec<String>> {
+pub(crate) fn candidates(
+    headers: &HeaderMap,
+    parsed_access_cookie: Option<&str>,
+) -> ApiResult<Vec<String>> {
     if headers.contains_key(header::AUTHORIZATION) {
         let mut auth = headers.get_all(header::AUTHORIZATION).iter();
         let value = auth

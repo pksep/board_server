@@ -122,7 +122,7 @@ gateway_case!(check_access_before_mark, |t| {
 });
 
 macro_rules! invalid_counter {
-    ($name:ident, $rows:expr) => {
+    ($name:ident, $rows:tt) => {
         gateway_case!($name, |t| {
             reply(t, 200, json!($rows));
             request(t, Method::POST, MARK, 503).await?;

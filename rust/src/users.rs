@@ -199,29 +199,52 @@ pub async fn ban(State(app): Db, Json(body): Json<Value>) -> ApiResult<(StatusCo
 }
 
 pub async fn list(State(app): Db, Extension(user): User) -> ApiResult<Json<Vec<Value>>> {
-    if let Some(token) = user.access_token.as_deref() {
-        let mut last = app.directory_refresh.lock().await;
-        if last.is_none_or(|at| at.elapsed() >= std::time::Duration::from_secs(60)) {
-            match app.auth.directory(token).await {
-                Ok(Some(entries)) => {
-                    if sync_directory(&app.db, entries).await.is_ok() {
-                        *last = Some(std::time::Instant::now());
-                    }
-                }
-                Ok(None) => (),
-                Err(_) => eprintln!("ERP directory refresh unavailable"),
-            }
-        }
-    }
+    refresh_directory(
+        &app.auth,
+        &app.directory_refresh,
+        user.access_token.as_deref(),
+        async |rows| sync_directory(&app.db, rows).await,
+    )
+    .await;
     Ok(Json(sqlx::query_scalar(r#"SELECT jsonb_build_object('id',id,'login',login,'serviceNumber',service_number,'initial',initial,'image',image)
         FROM users WHERE ban=false ORDER BY login,id"#).fetch_all(&app.db).await?))
 }
 
-async fn sync_directory(db: &PgPool, entries: Value) -> ApiResult<()> {
+#[cfg(test)]
+mod directory_reference;
+
+async fn refresh_directory(
+    auth: &crate::auth::Auth,
+    refreshed: &tokio::sync::Mutex<Option<std::time::Instant>>,
+    token: Option<&str>,
+    persist: impl AsyncFnOnce(Vec<Value>) -> ApiResult<()>,
+) {
+    let Some(token) = token.filter(|s| !s.is_empty()) else {
+        return;
+    };
+    let mut last = refreshed.lock().await;
+    if last.is_some_and(|at| at.elapsed() < std::time::Duration::from_secs(60)) {
+        return;
+    }
+    let result = async {
+        let Some(snapshot) = auth.directory(token).await? else {
+            return Ok(());
+        };
+        persist(directory_rows(snapshot)?).await?;
+        *last = Some(std::time::Instant::now());
+        Ok::<_, ApiError>(())
+    }
+    .await;
+    if result.is_err() {
+        eprintln!("ERP directory refresh unavailable");
+    }
+}
+
+fn directory_rows(entries: Value) -> ApiResult<Vec<Value>> {
     let rows = entries.as_array().ok_or(INVALID)?;
     let mut ids = std::collections::HashSet::new();
     let mut numbers = std::collections::HashSet::new();
-    let mut tx = db.begin().await?;
+    let mut active = Vec::new();
     for row in rows {
         let erp = if let Some(s) = row["id"].as_str().filter(|s| {
             !s.starts_with('0') && !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit())
@@ -250,6 +273,27 @@ async fn sync_directory(db: &PgPool, entries: Value) -> ApiResult<()> {
         if row["ban"] == true {
             continue;
         }
+        let mut entry = json!({"id":row["id"],"tabel":number,"login":login});
+        for key in ["initial", "image", "ban"] {
+            if let Some(v) = row.get(key) {
+                entry[key] = v.clone();
+            }
+        }
+        active.push(entry);
+    }
+    Ok(active)
+}
+
+async fn sync_directory(db: &PgPool, rows: Vec<Value>) -> ApiResult<()> {
+    let mut tx = db.begin().await?;
+    for row in rows {
+        let erp = row["id"]
+            .as_str()
+            .map(str::to_owned)
+            .unwrap_or_else(|| row["id"].to_string());
+        let field = |k: &str| row[k].as_str().map(str::trim).filter(|v| !v.is_empty());
+        let number = field("tabel").ok_or(INVALID)?;
+        let login = field("login").ok_or(INVALID)?;
         sqlx::query(r#"INSERT INTO users(erp_id,service_number,initial,login,image,ban,role,"createdAt","updatedAt")
             SELECT $1,$2,$3,$4,$5,false,'-',now(),now() WHERE NOT EXISTS(SELECT FROM users WHERE erp_id=$1 OR service_number=$2)
             ON CONFLICT DO NOTHING"#).bind(erp).bind(number).bind(field("initial").unwrap_or("User")).bind(login).bind(field("image")).execute(&mut *tx).await?;
