@@ -77,11 +77,13 @@ reference_test!(separate_calendar_pages, SETUP, |t| {
     let erp = 990001;
     prepare(t, erp).await?;
     t.sql("UPDATE boards SET members_ids='[1]';UPDATE tasks SET start_date='2026-11-11T21:00Z',due_date='2026-11-27T21:00Z',time_norm_minutes=2640 WHERE id=1").await?;
+    // Exercise the project membership check for the outsider alone. Task 2 already
+    // has that assignment, so the original calendar fixture keeps both tasks intact.
     t.request(
         OWNER,
         Method::PUT,
-        "/tasks/1",
-        Some(&json!({"assigneeIds":[1,2]})),
+        "/tasks/2",
+        Some(&json!({"assigneeIds":[2]})),
         200,
     )
     .await?;
