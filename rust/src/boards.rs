@@ -15,19 +15,6 @@ use sqlx::PgConnection;
 const MISSING: ApiError = ApiError(StatusCode::NOT_FOUND, "Доска не найдена");
 const FIELDS: &str = r#"id,title,project_id AS "projectId",members_ids AS "membersIds",start_date AS "startDate",end_date AS "endDate","order","createdAt","updatedAt","deletedAt""#;
 
-fn title(body: &Value, required: bool) -> ApiResult<Option<&str>> {
-    let title = body["title"].as_str();
-    if (required || body.get("title").is_some())
-        && !title.is_some_and(|s| !s.is_empty() && s.chars().count() <= 255)
-    {
-        return Err(ApiError(
-            StatusCode::BAD_REQUEST,
-            "Некорректное название доски",
-        ));
-    }
-    Ok(title)
-}
-
 fn date(body: &Value, key: &str) -> ApiResult<Option<String>> {
     match body.get(key) {
         None | Some(Value::Null) => Ok(None),
@@ -50,14 +37,8 @@ async fn members(
     .bind(project)
     .fetch_all(db)
     .await?;
-    if let Some(input) = specified {
-        let ids = serde_json::from_value::<Vec<i32>>(input.clone())
-            .map_err(|_| ApiError(StatusCode::BAD_REQUEST, "Некорректные участники доски"))?;
-        let mut seen = std::collections::HashSet::new();
-        if ids
-            .iter()
-            .any(|id| !active.contains(id) || !seen.insert(*id))
-        {
+    if let Some(ids) = crate::validation::board_members(specified)? {
+        if ids.iter().any(|id| !active.contains(id)) {
             return Err(ApiError(
                 StatusCode::BAD_REQUEST,
                 "Участниками доски могут быть только действующие участники проекта",
@@ -93,7 +74,7 @@ pub async fn create(
     Path(project): Path<i32>,
     Json(body): Json<Value>,
 ) -> ApiResult<(StatusCode, Json<Value>)> {
-    let name = title(&body, true)?;
+    let name = crate::validation::title(&body, true, false)?;
     let start = date(&body, "startDate")?;
     let end = date(&body, "endDate")?;
     let mut tx = app.db.begin().await?;
@@ -156,7 +137,7 @@ pub async fn update(
     sqlx::query(r#"UPDATE boards SET title=coalesce($2,title),members_ids=coalesce($3,members_ids),
         start_date=CASE WHEN $4 THEN $5::text::timestamptz ELSE start_date END,
         end_date=CASE WHEN $6 THEN $7::text::timestamptz ELSE end_date END,"updatedAt"=now() WHERE id=$1"#)
-        .bind(id).bind(title(&body,false)?).bind(selected).bind(body.get("startDate").is_some()).bind(date(&body,"startDate")?)
+        .bind(id).bind(crate::validation::title(&body,false,false)?).bind(selected).bind(body.get("startDate").is_some()).bind(date(&body,"startDate")?)
         .bind(body.get("endDate").is_some()).bind(date(&body,"endDate")?).execute(&mut *tx).await?;
     let value = result(&mut tx, id).await?;
     planning::invalidate(&mut tx).await?;

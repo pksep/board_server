@@ -8,6 +8,7 @@ mod files;
 mod mcp;
 #[path = "support/realtime.rs"]
 mod realtime;
+mod reference;
 mod support;
 #[path = "support/task_changes.rs"]
 mod task_changes;

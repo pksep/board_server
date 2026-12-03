@@ -200,57 +200,38 @@ pub async fn column(
     headers: HeaderMap,
 ) -> ApiResult<Json<Value>> {
     let f = Filters(params);
-    let archive = f.choice("archive", &["active", "archived"], "active")? == "archived";
-    let children = f.flag("includeSubtasks")?;
-    let flat = archive || (children && f.flag("flatSubtasks")?);
-    let limit = f.number("limit", 1, 100)?;
-    let offset = f.number("offset", 0, i32::MAX)?.unwrap_or(0);
+    let q = crate::column_query::ColumnQuery::parse(&f).map_err(|_| INVALID)?;
+    q.validate_ranges()?;
+    let archive = q.archived;
+    let flat = archive || (q.children && q.flat_subtasks);
+    let (limit, offset) = (q.limit, q.offset);
     let mut tx = snapshot(&app).await?;
     let (project,board_archived)=sqlx::query_as::<_,(i32,bool)>(r#"SELECT b.project_id,b."deletedAt" IS NOT NULL FROM board_columns c JOIN boards b ON b.id=c.board_id
         WHERE c.id=$1 AND c."deletedAt" IS NULL AND ($2 OR b."deletedAt" IS NULL)"#).bind(id).bind(archive).fetch_optional(&mut *tx).await?.ok_or(ApiError(StatusCode::NOT_FOUND,"Колонка не найдена"))?;
     access(&mut tx, project, user.id).await?;
-    let search = f.search()?;
+    let search = q.search;
     let number = search
         .rsplit(|c: char| !c.is_ascii_digit())
         .next()
         .and_then(|s| s.parse::<i32>().ok());
-    let priorities = f.list("priorities");
-    if priorities.len() > 4
-        || priorities
-            .iter()
-            .any(|p| !matches!(p.as_str(), "low" | "medium" | "high" | "urgent"))
-    {
-        return Err(INVALID);
-    }
-    let (start_from, start_to, due_from, due_to) = (
-        f.date("startDateFrom")?,
-        f.date("startDateTo")?,
-        f.date("dueDateFrom")?,
-        f.date("dueDateTo")?,
-    );
-    if start_from.zip(start_to).is_some_and(|(a, b)| a > b)
-        || due_from.zip(due_to).is_some_and(|(a, b)| a > b)
-    {
-        return Err(INVALID);
-    }
     let (total, roots, ids) =
         sqlx::query_as::<_, (i64, i64, Vec<i32>)>(include_str!("column_tasks.sql"))
             .bind(id)
             .bind(archive)
             .bind(board_archived)
             .bind(flat)
-            .bind(children)
+            .bind(q.children)
             .bind(search)
             .bind(number)
-            .bind(f.ids("assigneeIds", 100)?)
-            .bind(f.ids("creatorIds", 100)?)
-            .bind(priorities)
-            .bind(f.ids("tagIds", 100)?)
-            .bind(start_from.map(|d| d.to_rfc3339()))
-            .bind(start_to.map(|d| d.to_rfc3339()))
-            .bind(due_from.map(|d| d.to_rfc3339()))
+            .bind(q.assignee_ids)
+            .bind(q.creator_ids)
+            .bind(q.priorities)
+            .bind(q.tag_ids)
+            .bind(q.start_from.map(|d| d.to_rfc3339()))
+            .bind(q.start_to.map(|d| d.to_rfc3339()))
+            .bind(q.due_from.map(|d| d.to_rfc3339()))
             .bind(project)
-            .bind(due_to.map(|d| d.to_rfc3339()))
+            .bind(q.due_to.map(|d| d.to_rfc3339()))
             .bind(limit.map(i64::from))
             .bind(if limit.is_some() {
                 i64::from(offset)

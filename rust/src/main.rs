@@ -4,6 +4,7 @@ mod admin;
 mod auth;
 mod boards;
 mod browse;
+mod column_query;
 mod columns;
 mod comments;
 mod filters;
@@ -26,6 +27,7 @@ mod task_write;
 mod tasks;
 mod time;
 mod users;
+mod validation;
 
 use anyhow::{Context, Result, bail, ensure};
 use futures_util::StreamExt;

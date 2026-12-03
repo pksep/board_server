@@ -55,16 +55,21 @@ impl Filters {
             .collect()
     }
     pub fn ids(&self, key: &str, max: usize) -> ApiResult<Vec<i32>> {
+        Ok(self
+            .id_list(key, max)?
+            .into_iter()
+            .collect::<BTreeSet<_>>()
+            .into_iter()
+            .collect())
+    }
+    pub fn id_list(&self, key: &str, max: usize) -> ApiResult<Vec<i32>> {
         let vals = self.list(key);
         if vals.len() > max {
             return Err(INVALID);
         }
-        Ok(vals
-            .iter()
+        vals.iter()
             .map(|s| s.parse::<i32>().ok().filter(|i| *i > 0).ok_or(INVALID))
-            .collect::<ApiResult<BTreeSet<_>>>()?
-            .into_iter()
-            .collect())
+            .collect()
     }
     pub fn date(&self, key: &str) -> ApiResult<Option<chrono::DateTime<chrono::Utc>>> {
         self.one(key)?

@@ -147,10 +147,8 @@ async fn create_inner(
     if !allow_create(&ctx.rules, ctx.column, user) {
         return Err(DENIED);
     }
-    if body.get("title").is_none()
-        || body.get("parentTaskId").is_some()
-        || body.get("customAttributeChanges").is_some()
-    {
+    crate::validation::title(&body, true, true)?;
+    if body.get("parentTaskId").is_some() || body.get("customAttributeChanges").is_some() {
         return Err(INVALID);
     }
     let now = chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Millis, true);

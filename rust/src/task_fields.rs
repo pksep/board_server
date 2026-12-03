@@ -187,10 +187,8 @@ pub async fn apply(
     }
     for (k, v) in body.as_object().ok_or(INVALID)? {
         let val = match k.as_str() {
-            "title"
-                if v.as_str()
-                    .is_some_and(|s| !s.is_empty() && s.chars().count() <= 255) =>
-            {
+            "title" => {
+                crate::validation::title(body, false, true)?;
                 v.clone()
             }
             "description" if v.as_str().is_some_and(|s| s.chars().count() <= 200000) => v.clone(),
@@ -236,7 +234,7 @@ pub async fn apply(
                 }
                 json!(selected)
             }
-            "parentTaskId" if v.is_null() || id(v).is_ok() => v.clone(),
+            "parentTaskId" => crate::validation::parent_task(v)?.clone(),
             "customAttributeValues" => custom(db, project, defs, v).await?,
             "customAttributeChanges" => {
                 let mut merged = state["customAttributeValues"]
