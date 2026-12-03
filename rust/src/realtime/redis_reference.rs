@@ -94,7 +94,7 @@ impl Node {
                 if let Some(json) = raw.strip_prefix("42/board,") {
                     let packet: Value = serde_json::from_str(json)?;
                     if packet[0] == name {
-                        return Ok(packet[1].clone());
+                        return Ok(packet);
                     }
                 }
             }
@@ -179,7 +179,10 @@ db_case!(remote_room_and_environment_isolation, SETUP, |db| {
     let mut environment = Node::start(db, url.as_str(), &format!("{key}:isolated"), 31).await?;
     let data = json!({"id":12,"assigneeIds":[7]});
     source.service.board(31, "task:updated", &data).await;
-    assert_eq!(destination.event("task:updated").await?, data);
+    assert_eq!(
+        destination.event("task:updated").await?,
+        json!(["task:updated", data])
+    );
     let (r, e) = tokio::join!(
         timeout(Duration::from_millis(100), room.event("task:updated")),
         timeout(
@@ -201,12 +204,18 @@ db_case!(resync_then_resume_delivery, SETUP, |db| {
     link.online(false).await?;
     sleep(Duration::from_millis(200)).await;
     link.online(true).await?;
-    destination.event("board:resync").await?;
+    assert_eq!(
+        destination.event("board:resync").await?,
+        json!(["board:resync"])
+    );
     source
         .service
         .board(31, "task:updated", &json!({"id":13}))
         .await;
-    assert_eq!(destination.event("task:updated").await?, json!({"id":13}));
+    assert_eq!(
+        destination.event("task:updated").await?,
+        json!(["task:updated", {"id":13}])
+    );
     source.close().await?;
     destination.close().await?;
 });

@@ -105,6 +105,72 @@ async fn valid(socket: &SocketRef, db: &PgPool, auth: &dyn SocketAuth) -> bool {
     }
 }
 
+async fn connect_socket(socket: SocketRef, db: PgPool, auth: Arc<dyn SocketAuth>) {
+    for (request, reply, is_board, join) in [
+        ("board:join", "board:joined", true, true),
+        ("board:leave", "board:left", true, false),
+        ("project:join", "project:joined", false, true),
+        ("project:leave", "project:left", false, false),
+    ] {
+        let db = db.clone();
+        let auth = auth.clone();
+        socket.on(
+            request,
+            move |socket: SocketRef, Data(body): Data<Value>| {
+                let db = db.clone();
+                let auth = auth.clone();
+                async move {
+                    let Some(session) = socket.extensions.get::<Session>() else {
+                        let _ = socket.emit("error", &json!({"message":"Не авторизован"}));
+                        return;
+                    };
+                    let field = if is_board { "boardId" } else { "projectId" };
+                    let Some(id) = body[field]
+                        .as_i64()
+                        .and_then(|id| i32::try_from(id).ok())
+                        .filter(|id| *id > 0)
+                    else {
+                        let message = format!("{field} is required and must be a number");
+                        let _ = socket.emit("error", &json!({"message":message}));
+                        return;
+                    };
+                    let room = if is_board {
+                        Room::Board(id)
+                    } else {
+                        Room::Project(id)
+                    };
+                    if join {
+                        if !valid(&socket, &db, auth.as_ref()).await {
+                            return;
+                        }
+                        if !room.can_read(session.id, &db).await.unwrap_or(false) {
+                            let message = if is_board {
+                                "Доска не найдена"
+                            } else {
+                                "Проект не найден"
+                            };
+                            let _ = socket.emit("error", &json!({"message":message}));
+                            return;
+                        }
+                        socket.join(room.name());
+                    } else {
+                        socket.leave(room.name());
+                    }
+                    let _ = socket.emit(reply, &json!({(field):id}));
+                }
+            },
+        );
+    }
+
+    let Ok(session) = auth.connect(&db, &socket.req_parts().headers).await else {
+        let _ = socket.disconnect();
+        return;
+    };
+    socket.join(format!("user:{}", session.id));
+    socket.extensions.insert(session);
+    let _ = socket.emit("activity:ready", &[(); 0]);
+}
+
 impl Realtime {
     pub async fn close(&self) {
         self.stop.send_replace(true);
@@ -127,39 +193,8 @@ impl Realtime {
             auth: auth.clone(),
             db: db.clone(),
         };
-        io.ns("/board",move|socket:SocketRef|{
-            let (db,auth)=(db.clone(),auth.clone());
-            async move{
-                for (key,is_board,join) in [("board:join",true,true),("board:leave",true,false),("project:join",false,true),("project:leave",false,false)]{
-                    let (db,auth)=(db.clone(),auth.clone());
-                    socket.on(key,move|s:SocketRef,Data(body):Data<Value>|{
-                        let (db,auth)=(db.clone(),auth.clone());
-                        async move{
-                            let Some(session)=s.extensions.get::<Session>() else{
-                                let _=s.emit("error",&json!({"message":"Не авторизован"}));return
-                            };
-                            let field=if is_board{"boardId"}else{"projectId"};
-                            let Some(id)=body[field].as_i64().and_then(|i|i32::try_from(i).ok()).filter(|id|*id>0) else{
-                                let _=s.emit("error",&json!({"message":format!("{field} is required and must be a number")}));return
-                            };
-                            let room=if is_board{Room::Board(id)}else{Room::Project(id)};
-                            if join{
-                                if !valid(&s,&db,auth.as_ref()).await{return}
-                                if !room.can_read(session.id,&db).await.unwrap_or(false){
-                                    let _=s.emit("error",&json!({"message":if is_board{"Доска не найдена"}else{"Проект не найден"}}));return
-                                }
-                                s.join(room.name());
-                            }else{s.leave(room.name());}
-                            let event=match(is_board,join){(true,true)=>"board:joined",(true,false)=>"board:left",(false,true)=>"project:joined",(false,false)=>"project:left"};
-                            let _=s.emit(event,&json!({(field):id}));
-                        }
-                    });
-                }
-                let Ok(session)=auth.connect(&db,&socket.req_parts().headers).await else{let _=socket.disconnect();return;};
-                socket.join(format!("user:{}",session.id));
-                socket.extensions.insert(session);
-                let _=socket.emit("activity:ready",&[();0]);
-            }
+        io.ns("/board", move |socket: SocketRef| {
+            connect_socket(socket, db.clone(), auth.clone())
         });
         if service.auth.central_enabled() {
             let watcher = service.clone();

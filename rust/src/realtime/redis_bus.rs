@@ -161,7 +161,7 @@ async fn receive(
             }
         }
         if let Some(ns) = local.io.of("/board") {
-            let _ = ns.emit("board:resync", &()).await;
+            let _ = ns.emit("board:resync", &[(); 0]).await;
         }
     }
 }
