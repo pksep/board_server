@@ -2,6 +2,8 @@
 mod collaboration;
 #[path = "support/commands.rs"]
 mod commands;
+#[path = "support/deployment.rs"]
+mod deployment;
 #[path = "support/files.rs"]
 mod files;
 #[path = "support/mcp.rs"]

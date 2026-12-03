@@ -77,9 +77,16 @@ pub async fn run(url: &str, action: &str, target: Option<&str>) -> Result<()> {
     sqlx::query("SET search_path TO public")
         .execute(&mut db)
         .await?;
-    sqlx::query("SELECT pg_advisory_lock(hashtext('board_schema_migrations'))")
-        .execute(&mut db)
-        .await?;
+    // A waiting SQL statement keeps a snapshot that CREATE INDEX CONCURRENTLY
+    // may need to finish. Wait between statements, outside any transaction.
+    while !sqlx::query_scalar::<_, bool>(
+        "SELECT pg_try_advisory_lock(hashtext('board_schema_migrations'))",
+    )
+    .fetch_one(&mut db)
+    .await?
+    {
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+    }
     let has_ledger: bool =
         sqlx::query_scalar("SELECT to_regclass('public.\"SequelizeMeta\"') IS NOT NULL")
             .fetch_one(&mut db)
