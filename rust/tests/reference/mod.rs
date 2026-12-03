@@ -2,15 +2,13 @@
 //! values come from those suites. HTTP requests go to the real board binary.
 use super::support::{Server, TestDb};
 use anyhow::{Context, Result, ensure};
-use axum::{
-    Json, Router,
-    routing::{get, post},
-};
+use axum::{Json, Router};
 use futures_util::FutureExt;
 use reqwest::{Client, Method};
 use serde_json::{Value, json};
 use sqlx::PgPool;
 use std::panic::AssertUnwindSafe;
+use upstream::Upstream;
 
 async fn auth_check(Json(body): Json<Value>) -> Json<Value> {
     let identity = match body["token"].as_str() {
@@ -23,14 +21,29 @@ async fn auth_check(Json(body): Json<Value>) -> Json<Value> {
         Some("qa.column-outsider.token") => (2, "column-outsider", "column-status-outsider"),
         Some("qa.archive-owner.token") => (1, "Owner", "archive-owner"),
         Some("qa.archive-outsider.token") => (2, "Outsider", "archive-outsider"),
+        Some("qa.time-owner.token") => (88001, "Time owner", "time-owner"),
+        Some("qa.time-member.token") => (88002, "Time member", "time-member"),
+        Some("qa.time-outsider.token") => (88003, "Time outsider", "time-outsider"),
+        Some("qa.prod-owner.token") => (1, "Production Owner", "production-owner"),
+        Some("qa.prod-member.token") => (2, "Production Member", "production-member"),
+        Some("qa.prod-outsider.token") => (3, "Production Outsider", "production-outsider"),
         _ => return Json(json!({"ok":false})),
     };
-    Json(json!({"ok":true,"user":{"id":identity.0,"login":identity.1,"tabel":identity.2}}))
+    let (initial, role) = match identity.0 {
+        88001 => ("TO", "-"),
+        88002 => ("TM", "-"),
+        88003 => ("TX", "admin"),
+        _ => (identity.1, "-"),
+    };
+    Json(
+        json!({"ok":true,"user":{"id":identity.0,"login":identity.1,"tabel":identity.2,"initial":initial,"role":role}}),
+    )
 }
 
 pub struct Case {
     db: PgPool,
     server: Server,
+    upstream: Upstream,
     http: Client,
 }
 
@@ -45,22 +58,20 @@ impl Case {
             sqlx::raw_sql(setup).execute(&db.db).await?;
             let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
             let authority = format!("http://{}", listener.local_addr()?);
-            let service = Router::new()
-                .route("/api/auth/check", post(auth_check))
-                .route("/api/authorization/me",get(||async {Json(json!({"permissions":[
-                    {"resource_code":"production.tasks","action":"view"},{"resource_code":"general.projects","action":"view"},
-                    {"resource_code":"general.time-tracking","action":"view"},{"resource_code":"general.time-tracking","action":"create"}]}))}))
-                .route("/api/comments/counters",post(|Json(body):Json<Value>|async move {
-                    Json(body["entityIds"].as_array().unwrap().iter().map(|id|json!({"entityId":id,"total":0,"unread":0})).collect::<Vec<_>>())
-                }));
-            let authority_task=tokio::spawn(async move {axum::serve(listener,service).await});
-            let result = {
-                let case=Case { db:db.db.clone(),server:db.start(&db.url,Some(&authority),Some(&authority))?,http:Client::builder().no_proxy().build()? };
-                check(&case).await
+            let upstream = Upstream::default();
+            let service = upstream.router();
+            let mut authorities = tokio::task::JoinSet::new();
+            authorities.spawn(async move { axum::serve(listener, service).await });
+            let case = Case {
+                db: db.db.clone(),
+                upstream,
+                server: db.start(&db.url, Some(&authority), Some(&authority))?,
+                http: Client::builder().no_proxy().build()?,
             };
-            authority_task.abort();
-            result
-        }).catch_unwind().await;
+            check(&case).await
+        })
+        .catch_unwind()
+        .await;
         db.finish().await?;
         match outcome {
             Ok(result) => result,
@@ -137,8 +148,12 @@ macro_rules! reference_test {
     };
 }
 
+mod access_tokens;
 mod archive;
 mod columns;
 mod dates;
 mod events;
 mod gantt;
+mod production;
+mod time_report;
+mod upstream;

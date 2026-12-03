@@ -23,31 +23,31 @@ src/modules/activity-events/tests/task-activity.integration.spec.ts	16	Personal 
 src/modules/activity-events/tests/task-activity.integration.spec.ts	17	Personal task activity through authenticated HTTP notifies the committed event ID so a late smaller transaction can be fetched again	pending
 src/modules/activity-events/tests/task-activity.integration.spec.ts	18	Personal task activity through authenticated HTTP removes revoked source and destination projects in general updates too	pending
 src/modules/activity-events/tests/task-activity.integration.spec.ts	19	Personal task activity through authenticated HTTP has idempotent deployment migration and does not backfill old history	pending
-src/modules/auth/tests/access-token.service.spec.ts	1	AccessTokenService проверяет Go-токен с audience board и возвращает локального пользователя	pending
-src/modules/auth/tests/access-token.service.spec.ts	2	AccessTokenService отклоняет отозванную сессию без запроса в Board БД	pending
-src/modules/auth/tests/access-token.service.spec.ts	3	AccessTokenService не переходит на ERP при недоступности SEP Auth	pending
-src/modules/auth/tests/access-token.service.spec.ts	4	AccessTokenService не считает ошибку SEP Auth недействительным токеном	pending
-src/modules/auth/tests/access-token.service.spec.ts	5	AccessTokenService проверяет старый ERP-токен при успешном ответе ERP 200	pending
-src/modules/auth/tests/access-token.service.spec.ts	6	AccessTokenService проверяет старый ERP-токен при успешном ответе ERP 201	pending
-src/modules/auth/tests/access-token.service.spec.ts	7	AccessTokenService проверяет старый ERP-токен при успешном ответе ERP 202	pending
-src/modules/auth/tests/access-token.service.spec.ts	8	AccessTokenService проверяет старый ERP-токен при успешном ответе ERP 299	pending
-src/modules/auth/tests/access-token.service.spec.ts	9	AccessTokenService отклоняет ответ ERP 199 даже при ok: true	pending
-src/modules/auth/tests/access-token.service.spec.ts	10	AccessTokenService отклоняет ответ ERP 300 даже при ok: true	pending
-src/modules/auth/tests/access-token.service.spec.ts	11	AccessTokenService отклоняет ответ ERP 302 даже при ok: true	pending
-src/modules/auth/tests/access-token.service.spec.ts	12	AccessTokenService отклоняет ответ ERP 403 даже при ok: true	pending
-src/modules/auth/tests/access-token.service.spec.ts	13	AccessTokenService отклоняет ответ ERP 500 даже при ok: true	pending
-src/modules/auth/tests/access-token.service.spec.ts	14	AccessTokenService отклоняет ответ ERP 503 даже при ok: true	pending
-src/modules/auth/tests/access-token.service.spec.ts	15	AccessTokenService отклоняет ответ 201: пустое тело	pending
-src/modules/auth/tests/access-token.service.spec.ts	16	AccessTokenService отклоняет ответ 201: нет подтверждения	pending
-src/modules/auth/tests/access-token.service.spec.ts	17	AccessTokenService отклоняет ответ 201: нет пользователя	pending
-src/modules/auth/tests/access-token.service.spec.ts	18	AccessTokenService отклоняет ответ 201: неверный ID	pending
-src/modules/auth/tests/access-token.service.spec.ts	19	AccessTokenService отклоняет ответ 201: отказ ERP	pending
-src/modules/auth/tests/access-token.service.spec.ts	20	AccessTokenService отклоняет ответ 201: пользователь заблокирован	pending
-src/modules/auth/tests/access-token.service.spec.ts	21	AccessTokenService отклоняет ответ 204: нет тела ответа 204	pending
-src/modules/auth/tests/access-token.service.spec.ts	22	AccessTokenService отклоняет старый ERP-токен при ответе 401	pending
-src/modules/auth/tests/access-token.service.spec.ts	23	AccessTokenService привязывает существующего пользователя без erpId по табельному номеру	pending
-src/modules/auth/tests/access-token.service.spec.ts	24	AccessTokenService не объединяет разные записи при конфликте двух идентификаторов	pending
-src/modules/auth/tests/access-token.service.spec.ts	25	AccessTokenService перепривязывает прежний erpId у пользователя с тем же табельным номером	pending
+src/modules/auth/tests/access-token.service.spec.ts	1	AccessTokenService проверяет Go-токен с audience board и возвращает локального пользователя	reference::access_tokens::central_audience_and_existing_identity
+src/modules/auth/tests/access-token.service.spec.ts	2	AccessTokenService отклоняет отозванную сессию без запроса в Board БД	reference::access_tokens::central_revoked
+src/modules/auth/tests/access-token.service.spec.ts	3	AccessTokenService не переходит на ERP при недоступности SEP Auth	reference::access_tokens::central_offline_never_falls_back
+src/modules/auth/tests/access-token.service.spec.ts	4	AccessTokenService не считает ошибку SEP Auth недействительным токеном	reference::access_tokens::central_error_is_unavailable
+src/modules/auth/tests/access-token.service.spec.ts	5	AccessTokenService проверяет старый ERP-токен при успешном ответе ERP 200	reference::access_tokens::erp_200
+src/modules/auth/tests/access-token.service.spec.ts	6	AccessTokenService проверяет старый ERP-токен при успешном ответе ERP 201	reference::access_tokens::erp_201
+src/modules/auth/tests/access-token.service.spec.ts	7	AccessTokenService проверяет старый ERP-токен при успешном ответе ERP 202	reference::access_tokens::erp_202
+src/modules/auth/tests/access-token.service.spec.ts	8	AccessTokenService проверяет старый ERP-токен при успешном ответе ERP 299	reference::access_tokens::erp_299
+src/modules/auth/tests/access-token.service.spec.ts	9	AccessTokenService отклоняет ответ ERP 199 даже при ok: true	auth::response_reference::informational_status_with_valid_body
+src/modules/auth/tests/access-token.service.spec.ts	10	AccessTokenService отклоняет ответ ERP 300 даже при ok: true	reference::access_tokens::erp_300
+src/modules/auth/tests/access-token.service.spec.ts	11	AccessTokenService отклоняет ответ ERP 302 даже при ok: true	reference::access_tokens::erp_302
+src/modules/auth/tests/access-token.service.spec.ts	12	AccessTokenService отклоняет ответ ERP 403 даже при ok: true	reference::access_tokens::erp_403
+src/modules/auth/tests/access-token.service.spec.ts	13	AccessTokenService отклоняет ответ ERP 500 даже при ok: true	reference::access_tokens::erp_500
+src/modules/auth/tests/access-token.service.spec.ts	14	AccessTokenService отклоняет ответ ERP 503 даже при ok: true	reference::access_tokens::erp_503
+src/modules/auth/tests/access-token.service.spec.ts	15	AccessTokenService отклоняет ответ 201: пустое тело	reference::access_tokens::null_body
+src/modules/auth/tests/access-token.service.spec.ts	16	AccessTokenService отклоняет ответ 201: нет подтверждения	reference::access_tokens::missing_ok
+src/modules/auth/tests/access-token.service.spec.ts	17	AccessTokenService отклоняет ответ 201: нет пользователя	reference::access_tokens::missing_user
+src/modules/auth/tests/access-token.service.spec.ts	18	AccessTokenService отклоняет ответ 201: неверный ID	reference::access_tokens::invalid_id
+src/modules/auth/tests/access-token.service.spec.ts	19	AccessTokenService отклоняет ответ 201: отказ ERP	reference::access_tokens::erp_denied
+src/modules/auth/tests/access-token.service.spec.ts	20	AccessTokenService отклоняет ответ 201: пользователь заблокирован	reference::access_tokens::erp_banned
+src/modules/auth/tests/access-token.service.spec.ts	21	AccessTokenService отклоняет ответ 204: нет тела ответа 204	reference::access_tokens::no_content
+src/modules/auth/tests/access-token.service.spec.ts	22	AccessTokenService отклоняет старый ERP-токен при ответе 401	reference::access_tokens::expired_erp_session
+src/modules/auth/tests/access-token.service.spec.ts	23	AccessTokenService привязывает существующего пользователя без erpId по табельному номеру	reference::access_tokens::bind_legacy_board_number
+src/modules/auth/tests/access-token.service.spec.ts	24	AccessTokenService не объединяет разные записи при конфликте двух идентификаторов	reference::access_tokens::conflicting_identities_are_separate
+src/modules/auth/tests/access-token.service.spec.ts	25	AccessTokenService перепривязывает прежний erpId у пользователя с тем же табельным номером	reference::access_tokens::replace_old_erp_id_from_verified_authority
 src/modules/auth/tests/access-token-candidates.spec.ts	1	Access token transport selection keeps every raw duplicate and decodes cookie values once	auth::candidate_reference::duplicate_cookies_decoded_once
 src/modules/auth/tests/access-token-candidates.spec.ts	2	Access token transport selection makes explicit Bearer authoritative over cookies	auth::candidate_reference::bearer_overrides_cookies
 src/modules/auth/tests/access-token-candidates.spec.ts	3	Access token transport selection rejects malformed explicit Authorization "Basic credentials" without cookie fallback	auth::candidate_reference::basic_auth
@@ -204,12 +204,12 @@ src/modules/projects/tests/project-access.service.spec.ts	6	ProjectAccessService
 src/modules/projects/tests/project-access.service.spec.ts	7	ProjectAccessService отклоняет пользователя вне проекта	pending
 src/modules/projects/tests/project-access.service.spec.ts	8	ProjectAccessService excludes archived members from assignment validation	pending
 src/modules/projects/tests/project-access.service.spec.ts	9	ProjectAccessService reads all active project members with the same transactional lock used by assignment validation	pending
-src/modules/projects/tests/project-production.integration.spec.ts	1	Project production setting with isolated PostgreSQL defaults existing and newly created projects to false	pending
-src/modules/projects/tests/project-production.integration.spec.ts	2	Project production setting with isolated PostgreSQL persists explicit true in creation and both values in updates	pending
-src/modules/projects/tests/project-production.integration.spec.ts	3	Project production setting with isolated PostgreSQL keeps project management restricted to its owner	pending
-src/modules/projects/tests/project-production.integration.spec.ts	4	Project production setting with isolated PostgreSQL persists task permissions and rejects references outside the project	pending
-src/modules/projects/tests/project-production.integration.spec.ts	5	Project production setting with isolated PostgreSQL persists separate board rules and rejects other boards, columns and duplicate scopes	pending
-src/modules/projects/tests/project-production.integration.spec.ts	6	Project production setting with isolated PostgreSQL validates the creator list and removes members from the project and board lists	pending
+src/modules/projects/tests/project-production.integration.spec.ts	1	Project production setting with isolated PostgreSQL defaults existing and newly created projects to false	reference::production::defaults_for_existing_and_new
+src/modules/projects/tests/project-production.integration.spec.ts	2	Project production setting with isolated PostgreSQL persists explicit true in creation and both values in updates	reference::production::visibility_after_rename_migration_and_updates
+src/modules/projects/tests/project-production.integration.spec.ts	3	Project production setting with isolated PostgreSQL keeps project management restricted to its owner	reference::production::owner_only_management
+src/modules/projects/tests/project-production.integration.spec.ts	4	Project production setting with isolated PostgreSQL persists task permissions and rejects references outside the project	reference::production::production_columns_and_task_permission_references
+src/modules/projects/tests/project-production.integration.spec.ts	5	Project production setting with isolated PostgreSQL persists separate board rules and rejects other boards, columns and duplicate scopes	reference::production::validate_board_scopes_and_columns
+src/modules/projects/tests/project-production.integration.spec.ts	6	Project production setting with isolated PostgreSQL validates the creator list and removes members from the project and board lists	reference::production::creator_lists_remove_departed_member
 src/modules/projects/tests/project-production.integration.spec.ts	7	Project production setting with isolated PostgreSQL validates nested task permission types, including lists of IDs	pending
 src/modules/projects/tests/project-production.integration.spec.ts	8	Project production setting with isolated PostgreSQL accepts booleans and rejects strings or objects in request contracts	pending
 src/modules/projects-mcp/tests/projects-mcp-auth.guard.spec.ts	1	ProjectsMcpAuthGuard разрешает локальный MCP ключ только с настроенными scopes и пользователем	pending
@@ -468,20 +468,20 @@ src/modules/tasks/tests/tasks-parent-change.service.spec.ts	3	TasksService.updat
 src/modules/tasks/tests/tasks-time-entries.service.spec.ts	1	TasksService task time entries возвращает записи времени от новых к старым с cursor-пагинацией	pending
 src/modules/tasks/tests/tasks-time-entries.service.spec.ts	2	TasksService task time entries сохраняет длительность и необязательный комментарий текущего пользователя	pending
 src/modules/tasks/tests/tasks-update-activity.service.spec.ts	1	TasksService.update activity фиксирует field diff без ложного изменения пустого описания	pending
-src/modules/tasks/tests/task-time-report.integration.spec.ts	1	Persisted task time report and project access uses inclusive start, exclusive end and the author instead of the owner	pending
-src/modules/tasks/tests/task-time-report.integration.spec.ts	2	Persisted task time report and project access returns the same full task total beyond the period and cursor for proportional norm allocation	pending
-src/modules/tasks/tests/task-time-report.integration.spec.ts	3	Persisted task time report and project access includes other employees in the task total while preserving the credited employee of each entry	pending
-src/modules/tasks/tests/task-time-report.integration.spec.ts	4	Persisted task time report and project access returns the same history to a member and nothing to an outsider, regardless of global role	pending
-src/modules/tasks/tests/task-time-report.integration.spec.ts	5	Persisted task time report and project access pages without repeating records	pending
-src/modules/tasks/tests/task-time-report.integration.spec.ts	6	Persisted task time report and project access rejects missing, invalid, reversed and excessively large periods at the HTTP boundary	pending
-src/modules/tasks/tests/task-time-report.integration.spec.ts	7	Persisted task time report and project access retains recorded time when a task is archived, just like its time history	pending
-src/modules/tasks/tests/task-time-report.integration.spec.ts	8	Persisted task time report and project access does not expose the history of an archived project	pending
-src/modules/tasks/tests/task-time-report.integration.spec.ts	9	Persisted task time report and project access returns the task total even when the requested page is empty	pending
-src/modules/tasks/tests/task-time-report.integration.spec.ts	10	Persisted task time report and project access credits a project member while preserving the actual recorder	pending
-src/modules/tasks/tests/task-time-report.integration.spec.ts	11	Persisted task time report and project access rejects assigning task time to an outsider or blocked employee without inserting data	pending
-src/modules/tasks/tests/task-time-report.integration.spec.ts	12	Persisted task time report and project access creates independent time, pages its report and keeps task reports unchanged	pending
-src/modules/tasks/tests/task-time-report.integration.spec.ts	13	Persisted task time report and project access validates independent entries and refuses recorder spoofing	pending
-src/modules/tasks/tests/task-time-report.integration.spec.ts	14	Persisted task time report and project access keeps old inserts compatible and rolls back without losing the original history	pending
+src/modules/tasks/tests/task-time-report.integration.spec.ts	1	Persisted task time report and project access uses inclusive start, exclusive end and the author instead of the owner	reference::time_report::half_open_range_and_credited_author
+src/modules/tasks/tests/task-time-report.integration.spec.ts	2	Persisted task time report and project access returns the same full task total beyond the period and cursor for proportional norm allocation	reference::time_report::task_total_beyond_period_and_cursor
+src/modules/tasks/tests/task-time-report.integration.spec.ts	3	Persisted task time report and project access includes other employees in the task total while preserving the credited employee of each entry	reference::time_report::other_employees_in_task_total
+src/modules/tasks/tests/task-time-report.integration.spec.ts	4	Persisted task time report and project access returns the same history to a member and nothing to an outsider, regardless of global role	reference::time_report::project_history_checks_membership
+src/modules/tasks/tests/task-time-report.integration.spec.ts	5	Persisted task time report and project access pages without repeating records	reference::time_report::pages_never_repeat
+src/modules/tasks/tests/task-time-report.integration.spec.ts	6	Persisted task time report and project access rejects missing, invalid, reversed and excessively large periods at the HTTP boundary	reference::time_report::invalid_periods_and_limits
+src/modules/tasks/tests/task-time-report.integration.spec.ts	7	Persisted task time report and project access retains recorded time when a task is archived, just like its time history	reference::time_report::archiving_task_retains_time
+src/modules/tasks/tests/task-time-report.integration.spec.ts	8	Persisted task time report and project access does not expose the history of an archived project	reference::time_report::archived_project_hides_history
+src/modules/tasks/tests/task-time-report.integration.spec.ts	9	Persisted task time report and project access returns the task total even when the requested page is empty	reference::time_report::empty_history_page_retains_total
+src/modules/tasks/tests/task-time-report.integration.spec.ts	10	Persisted task time report and project access credits a project member while preserving the actual recorder	reference::time_report::project_member_credit_and_actual_recorder
+src/modules/tasks/tests/task-time-report.integration.spec.ts	11	Persisted task time report and project access rejects assigning task time to an outsider or blocked employee without inserting data	reference::time_report::rejects_outsider_and_blocked_employee
+src/modules/tasks/tests/task-time-report.integration.spec.ts	12	Persisted task time report and project access creates independent time, pages its report and keeps task reports unchanged	reference::time_report::standalone_paging_and_migration_protect_records
+src/modules/tasks/tests/task-time-report.integration.spec.ts	13	Persisted task time report and project access validates independent entries and refuses recorder spoofing	reference::time_report::independent_entry_validation
+src/modules/tasks/tests/task-time-report.integration.spec.ts	14	Persisted task time report and project access keeps old inserts compatible and rolls back without losing the original history	reference::time_report::legacy_inserts_and_reversible_migration
 src/modules/tasks/tests/time-report-permission.guard.spec.ts	1	Time report HTTP role permission allows both permissions and forwards only the verified ERP cookie	permissions::reference::time_report::both_grants_and_cookie_only
 src/modules/tasks/tests/time-report-permission.guard.spec.ts	2	Time report HTTP role permission denies incomplete or unrelated permissions {"selection": [Array]}	permissions::reference::time_report::no_permissions
 src/modules/tasks/tests/time-report-permission.guard.spec.ts	3	Time report HTTP role permission denies incomplete or unrelated permissions {"selection": [Array]}	permissions::reference::time_report::only_time

@@ -103,8 +103,8 @@ pub async fn standalone(
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Period {
-    start: String,
-    end: String,
+    start: Option<String>,
+    end: Option<String>,
     before_id: Option<i64>,
     limit: Option<i64>,
 }
@@ -124,7 +124,10 @@ pub fn parse_date(s: &str) -> Option<DateTime<Utc>> {
 
 async fn report(app: &App, user: i32, period: Period, standalone: bool) -> ApiResult<Json<Value>> {
     let invalid = ApiError(StatusCode::BAD_REQUEST, "Выберите период не более 32 дней");
-    let (Some(start), Some(end)) = (parse_date(&period.start), parse_date(&period.end)) else {
+    let (Some(start), Some(end)) = (
+        period.start.as_deref().and_then(parse_date),
+        period.end.as_deref().and_then(parse_date),
+    ) else {
         return Err(invalid);
     };
     let limit = period.limit.unwrap_or(500);

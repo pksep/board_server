@@ -115,6 +115,9 @@ fn candidates(headers: &HeaderMap, parsed_access_cookie: Option<&str>) -> ApiRes
 #[cfg(test)]
 mod candidate_reference;
 
+#[cfg(test)]
+mod response_reference;
+
 fn central_token(token: &str) -> bool {
     token
         .split('.')
@@ -359,6 +362,10 @@ impl Auth {
             request
         };
         let response = request.send().await.map_err(|_| unavailable())?;
+        Self::verified_response(response, central).await
+    }
+
+    async fn verified_response(response: reqwest::Response, central: bool) -> ApiResult<Value> {
         let status = response.status();
         if !central && status == StatusCode::UNAUTHORIZED {
             return Err(unauthorized());

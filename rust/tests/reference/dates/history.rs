@@ -2,7 +2,7 @@ use super::*;
 
 async fn child(t: &Case, title: &str, author: i32, dated: bool, description: &str) -> Result<i64> {
     Ok(sqlx::query_scalar(r#"INSERT INTO tasks(title,task_number,column_id,parent_task_id,created_by_id,controller_ids,description,start_date,due_date,"createdAt","updatedAt")
-        VALUES($1,2,1,1,$2,ARRAY[$2],$3,CASE WHEN $4 THEN '2026-10-10'::timestamptz END,CASE WHEN $4 THEN '2026-10-20'::timestamptz END,now(),now()) RETURNING id::bigint"#)
+        VALUES($1,2,1,1,$2,ARRAY[$2],$3,CASE WHEN $4 THEN '2026-10-10'::timestamptz ELSE now() END,CASE WHEN $4 THEN '2026-10-20'::timestamptz END,now(),now()) RETURNING id::bigint"#)
         .bind(title).bind(author).bind(description).bind(dated).fetch_one(&t.db).await?)
 }
 async fn assign(t: &Case, id: i64, user: i32) -> Result<()> {
