@@ -12,6 +12,7 @@ use upstream::Upstream;
 
 async fn auth_check(Json(body): Json<Value>) -> Json<Value> {
     let identity = match body["token"].as_str() {
+        Some("qa.reader.token") => (17, "Reader", "reader-17"),
         Some("qa.page.token") => (7, "User 7", "page-7"),
         Some("isolated-session") => (7, "Counter reader", "counter-reader"),
         Some("qa.owner.token") => (1, "Gantt Owner", "gantt-owner"),
@@ -178,6 +179,7 @@ mod access_tokens;
 mod accounts;
 mod archive;
 mod columns;
+mod comment_responses;
 mod counters;
 mod dates;
 mod events;

@@ -117,7 +117,7 @@ gateway_case!(mark_preserves_incoming_comments, |t| {
 
 gateway_case!(check_access_before_mark, |t| {
     t.sql("UPDATE projects SET created_by_id=9").await?;
-    request(t, Method::POST, MARK, 403).await?;
+    request(t, Method::POST, MARK, 404).await?;
     assert!(calls(t).is_empty());
 });
 

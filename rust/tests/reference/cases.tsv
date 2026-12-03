@@ -290,14 +290,14 @@ src/modules/tasks/tests/task-list-query.dto.spec.ts	11	TaskListQueryDto откл
 src/modules/tasks/tests/task-list-query.dto.spec.ts	12	TaskListQueryDto отклоняет некорректные идентификаторы или превышение лимита создателей: ["7", "7", "7", "7", "7", "7", "7", "7", "7", "7", "7", "7", "7", "7", "7", "7", "7", "7", "7", "7", "7", "7", "7", "7", "7", "7", "7", "7", "7", "7", "7", "7", "7", "7", "7", "7", "7", "7", "7", "7", "7", "7", "7", "7", "7", "7", "7", "7", "7", "7", "7", "7", "7", "7", "7", "7", "7", "7", "7", "7", "7", "7", "7", "7", "7", "7", "7", "7", "7", "7", "7", "7", "7", "7", "7", "7", "7", "7", "7", "7", "7", "7", "7", "7", "7", "7", "7", "7", "7", "7", "7", "7", "7", "7", "7", "7", "7", "7", "7", "7", "7"]	column_query::tests::too_many_creators
 src/modules/tasks/tests/task-list-query.dto.spec.ts	13	TaskListQueryDto сохраняет запрос без выбранных создателей: {"creatorIds": undefined}	column_query::tests::missing_creators
 src/modules/tasks/tests/task-list-query.dto.spec.ts	14	TaskListQueryDto сохраняет запрос без выбранных создателей: {"creatorIds": [Array]}	column_query::tests::empty_creators
-src/modules/tasks/tests/tasks-comments.controller.spec.ts	1	commentsCount in task responses returns counts inside the board task response	pending
-src/modules/tasks/tests/tasks-comments.controller.spec.ts	2	commentsCount in task responses returns counts inside the column task response	pending
-src/modules/tasks/tests/tasks-comments.controller.spec.ts	3	commentsCount in task responses returns counts inside the detail task response	pending
-src/modules/tasks/tests/tasks-comments.controller.spec.ts	4	commentsCount in task responses returns counts inside the subtasks task response	pending
-src/modules/tasks/tests/tasks-comments.controller.spec.ts	5	commentsCount in task responses returns counts inside the personal task response	pending
-src/modules/tasks/tests/tasks-comments.controller.spec.ts	6	commentsCount in task responses returns counts inside the executor task response	pending
-src/modules/tasks/tests/tasks-comments.controller.spec.ts	7	commentsCount in task responses checks task access before obtaining comments metadata	pending
-src/modules/tasks/tests/tasks-comments.controller.spec.ts	8	commentsCount in task responses preserves legacy unpaginated column responses	pending
+src/modules/tasks/tests/tasks-comments.controller.spec.ts	1	commentsCount in task responses returns counts inside the board task response	reference::comment_responses::board
+src/modules/tasks/tests/tasks-comments.controller.spec.ts	2	commentsCount in task responses returns counts inside the column task response	reference::comment_responses::column
+src/modules/tasks/tests/tasks-comments.controller.spec.ts	3	commentsCount in task responses returns counts inside the detail task response	reference::comment_responses::detail
+src/modules/tasks/tests/tasks-comments.controller.spec.ts	4	commentsCount in task responses returns counts inside the subtasks task response	reference::comment_responses::subtasks
+src/modules/tasks/tests/tasks-comments.controller.spec.ts	5	commentsCount in task responses returns counts inside the personal task response	reference::comment_responses::personal
+src/modules/tasks/tests/tasks-comments.controller.spec.ts	6	commentsCount in task responses returns counts inside the executor task response	reference::comment_responses::executor
+src/modules/tasks/tests/tasks-comments.controller.spec.ts	7	commentsCount in task responses checks task access before obtaining comments metadata	reference::comment_responses::access_checked_before_metadata
+src/modules/tasks/tests/tasks-comments.controller.spec.ts	8	commentsCount in task responses preserves legacy unpaginated column responses	reference::comment_responses::legacy_unpaginated_column
 src/modules/tasks/tests/tasks-controller-migration.spec.ts	1	Task controller migration in a dedicated schema preserves existing tasks and supports repeat and rollback of responsibles, norms and merged column statuses	pending
 src/modules/tasks/tests/tasks-controller-migration.spec.ts	2	Task controller migration in a dedicated schema restores missing controllers to the project owner through repeatable migration and database writes	pending
 src/modules/tasks/tests/tasks-controller-migration.spec.ts	3	Task controller migration in a dedicated schema backfills authors, enforces nonempty controllers, supports repeat and rollback	pending
