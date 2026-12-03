@@ -1,5 +1,5 @@
 WITH source AS (
-    SELECT t.id,t.parent_task_id,t.column_id,t.start_date,t.due_date,t.title,p.id AS project_id,p.title AS project_title,p.prefix,
+    SELECT t.id,t.parent_task_id,t.column_id,t.start_date,t.due_date,t.time_norm_minutes,t.title,p.id AS project_id,p.title AS project_title,p.prefix,
         p.task_attribute_definitions,p.task_permissions,p.attributes_owner_only,b.id AS board_id,b.title AS board_title,
         c.status::text AS status,c.title AS column_title,
         CASE WHEN p.show_in_production AND cardinality(p.production_in_progress_column_ids)>0 THEN c.id=ANY(p.production_in_progress_column_ids)
@@ -14,14 +14,37 @@ WITH source AS (
         ELSE rights.can_read AND CASE WHEN $3 THEN EXISTS (SELECT FROM task_assignees a WHERE a.task_id=t.id AND a.user_id=$1)
         ELSE t.created_by_id=$1 END END
 ), filtered AS (
-    SELECT *, CASE WHEN $7 THEN start_date ELSE due_date END AS sortdate FROM source
+    SELECT *, CASE $7::text
+        WHEN 'startDate' THEN extract(epoch FROM start_date)
+        WHEN 'dueDate' THEN extract(epoch FROM due_date)
+        WHEN 'productionDelay' THEN CASE WHEN NOT $12 AND start_date IS NOT NULL AND due_date IS NOT NULL
+            AND time_norm_minutes > 0 AND coalesce(status,'') NOT IN ('completed','in_review','archived') THEN (
+            -- Available working minutes between start and deadline, less the task's required effort.
+            SELECT round(sum(direction * (workdays * 480 + CASE WHEN weekday <= 5 THEN
+                least(greatest(clock_minutes - 300, 0), 300) + least(greatest(clock_minutes - 630, 0), 180)
+                ELSE 0 END)) - time_norm_minutes)
+            FROM (VALUES (start_date, -1), (due_date, 1)) AS endpoints(stamp, direction)
+            CROSS JOIN LATERAL (SELECT date_trunc('milliseconds',stamp AT TIME ZONE 'UTC') AS utc_stamp) utc
+            -- The shared calendar skips January 1-14 each year (exactly ten weekdays).
+            CROSS JOIN LATERAL (SELECT greatest(utc_stamp,date_trunc('year',utc_stamp) + interval '14 days') AS moment) work
+            CROSS JOIN LATERAL (SELECT extract(isodow FROM moment) AS weekday, extract(epoch FROM moment::time)/60 AS clock_minutes) clock
+            CROSS JOIN LATERAL (SELECT floor((moment::date - date '2000-01-03') / 7.0) * 5
+                + least(weekday - 1,5) - (extract(year FROM moment) - 2000) * 10 AS workdays) calendar
+        ) END END AS sortdate
+    FROM source
     WHERE (cardinality($4::int[])=0 OR column_id=ANY($4)) AND (cardinality($5::text[])=0 OR status=ANY($5))
+        AND (cardinality($13::int[])=0 OR project_id=ANY($13))
+        AND (cardinality($14::int[])=0 OR EXISTS (
+            SELECT FROM task_assignees a WHERE a.task_id=source.id AND a.user_id=ANY($14)))
         AND strpos(lower(title),lower($6))>0
 ), page AS (
     SELECT * FROM filtered WHERE NOT $12 ORDER BY CASE WHEN $8 THEN sortdate END DESC NULLS LAST,
         CASE WHEN NOT $8 THEN sortdate END ASC NULLS LAST,id LIMIT $9 OFFSET $10
 ), options AS (
-    SELECT DISTINCT column_id,column_title,board_title,project_title FROM source WHERE $11
+    SELECT c.id AS column_id,c.title AS column_title,b.title AS board_title,p.id AS project_id,p.title AS project_title
+    FROM projects p JOIN boards b ON b.project_id=p.id JOIN board_columns c ON c.board_id=b.id
+    WHERE $11 AND p."deletedAt" IS NULL AND b."deletedAt" IS NULL AND c."deletedAt" IS NULL
+        AND (p.created_by_id=$1 OR EXISTS (SELECT FROM project_members m WHERE m.project_id=p.id AND m.user_id=$1))
 ), items AS (
     SELECT s.id,s.sortdate,jsonb_build_object('task',
         jsonb_build_object('id',t.id,'taskNumber',t.task_number,'title',t.title,'createdById',t.created_by_id,'controllerIds',t.controller_ids,
@@ -63,4 +86,4 @@ SELECT CASE WHEN $12 THEN coalesce((SELECT jsonb_agg(id ORDER BY id) FROM filter
     jsonb_build_object('total',(SELECT count(*) FROM filtered),'items',coalesce((SELECT jsonb_agg(item
         ORDER BY CASE WHEN $8 THEN sortdate END DESC NULLS LAST,CASE WHEN NOT $8 THEN sortdate END ASC NULLS LAST,id) FROM items),'[]'))
     || CASE WHEN $11 THEN jsonb_build_object('columnOptions',coalesce((SELECT jsonb_agg(jsonb_build_object('id',column_id,'title',column_title,
-        'boardTitle',board_title,'projectTitle',project_title) ORDER BY project_title,board_title,column_title,column_id) FROM options),'[]')) ELSE '{}' END END
+        'boardTitle',board_title,'projectId',project_id,'projectTitle',project_title) ORDER BY project_title,board_title,column_title,column_id) FROM options),'[]')) ELSE '{}' END END

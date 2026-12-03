@@ -1091,6 +1091,30 @@
             }
           },
           {
+            "name": "projectIds",
+            "required": false,
+            "in": "query",
+            "description": "Проекты личных задач",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          },
+          {
+            "name": "assigneeIds",
+            "required": false,
+            "in": "query",
+            "description": "Исполнители личных задач. Достаточно одного совпадения.",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          },
+          {
             "name": "search",
             "required": false,
             "in": "query",
@@ -1120,7 +1144,8 @@
               "default": "dueDate",
               "enum": [
                 "dueDate",
-                "startDate"
+                "startDate",
+                "productionDelay"
               ],
               "type": "string"
             }
@@ -1395,6 +1420,30 @@
             }
           },
           {
+            "name": "projectIds",
+            "required": false,
+            "in": "query",
+            "description": "Проекты личных задач",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          },
+          {
+            "name": "assigneeIds",
+            "required": false,
+            "in": "query",
+            "description": "Исполнители личных задач. Достаточно одного совпадения.",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          },
+          {
             "name": "search",
             "required": false,
             "in": "query",
@@ -1424,7 +1473,8 @@
               "default": "dueDate",
               "enum": [
                 "dueDate",
-                "startDate"
+                "startDate",
+                "productionDelay"
               ],
               "type": "string"
             }

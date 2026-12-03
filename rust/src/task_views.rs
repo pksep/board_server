@@ -96,12 +96,18 @@ async fn personal_data(
         .bind(cols)
         .bind(statuses)
         .bind(f.search()?)
-        .bind(f.choice("sortBy", &["startDate", "dueDate"], "dueDate")? == "startDate")
+        .bind(f.choice(
+            "sortBy",
+            &["startDate", "dueDate", "productionDelay"],
+            "dueDate",
+        )?)
         .bind(f.choice("sortDirection", &["asc", "desc"], "asc")? == "desc")
         .bind(i64::from(limit))
         .bind(i64::from(offset))
         .bind(f.flag("includeColumnOptions")? && offset == 0 && executor.is_none())
         .bind(ids_only)
+        .bind(f.ids("projectIds", usize::MAX)?)
+        .bind(f.ids("assigneeIds", usize::MAX)?)
         .fetch_one(&app.db)
         .await?;
     if !ids_only {
