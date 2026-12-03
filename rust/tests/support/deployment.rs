@@ -49,6 +49,7 @@ async fn concurrent_starts(f: &TestDb) -> Result<()> {
     for server in &servers {
         let docs = http
             .get(format!("{}/api/docs-json", server.address))
+            .header(reqwest::header::ORIGIN, "https://board.test")
             .send()
             .await?;
         ensure!(docs.status().is_success());
