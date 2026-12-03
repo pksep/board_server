@@ -63,6 +63,14 @@ export class ProductionQueueWorkProvider
       (request.includeAssigned !== undefined &&
         typeof request.includeAssigned !== 'boolean') ||
       (request.includeAssigned === true && request.actorErpId !== undefined) ||
+      (request.executorList === 'all' && request.includeAssigned !== true) ||
+      (request.executorList !== undefined &&
+        request.executorList !== 'all' &&
+        (!Array.isArray(request.executorList) ||
+          request.executorList.length > 10000 ||
+          request.executorList.some(
+            id => !Number.isSafeInteger(id) || id <= 0
+          ))) ||
       request.taskIds.length > 10000 ||
       request.taskIds.some(id => !Number.isSafeInteger(id) || id <= 0) ||
       (request.actorErpId !== undefined &&
@@ -72,11 +80,15 @@ export class ProductionQueueWorkProvider
     }
     try {
       return {
+        ...(request.executorList
+          ? { executorListIncluded: true as const }
+          : {}),
         items: await this.tasks.getProductionQueueWork(
           request.resourceId,
           request.taskIds,
           request.actorErpId,
-          request.includeAssigned
+          request.includeAssigned,
+          request.executorList
         )
       };
     } catch (error) {

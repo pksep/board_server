@@ -32,7 +32,7 @@ describe('trusted production queue work RPC', (): void => {
         includeAssigned: true
       })
     ).toEqual({ items });
-    expect(read).toHaveBeenCalledWith(12, [], undefined, true);
+    expect(read).toHaveBeenCalledWith(12, [], undefined, true, undefined);
     discover.mockResolvedValue([12]);
     expect(await provider.resources()).toEqual({ resourceIds: [12] });
   });
@@ -52,12 +52,35 @@ describe('trusted production queue work RPC', (): void => {
     expect(read).not.toHaveBeenCalled();
   });
 
+  it('includes zero-minute tasks only when the executor list is requested', async (): Promise<void> => {
+    const items = [{ taskId: 7, title: 'Без нормы', timeNormMinutes: 0 }];
+    read.mockResolvedValue(items);
+
+    await expect(
+      provider.read({
+        resourceId: 12,
+        taskIds: [],
+        includeAssigned: true,
+        executorList: 'all'
+      })
+    ).resolves.toEqual({ items, executorListIncluded: true });
+    expect(read).toHaveBeenCalledWith(12, [], undefined, true, 'all');
+    await expect(
+      provider.read({
+        resourceId: 12,
+        taskIds: [7],
+        actorErpId: 1,
+        executorList: 'all'
+      })
+    ).resolves.toMatchObject({ status: 400 });
+  });
+
   it('preserves explicit task access checks for user commands', async (): Promise<void> => {
     read.mockRejectedValue({ message: 'Forbidden', status: 403 });
 
     expect(
       await provider.read({ resourceId: 12, taskIds: [7], actorErpId: 1 })
     ).toEqual({ error: 'Forbidden', status: 403 });
-    expect(read).toHaveBeenCalledWith(12, [7], 1, undefined);
+    expect(read).toHaveBeenCalledWith(12, [7], 1, undefined, undefined);
   });
 });

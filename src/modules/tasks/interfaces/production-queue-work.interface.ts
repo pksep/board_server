@@ -3,6 +3,7 @@ export interface ProductionQueueWorkRequest {
   taskIds: number[];
   actorErpId?: number;
   includeAssigned?: boolean;
+  executorList?: 'all' | number[];
 }
 
 export interface ProductionQueueResourcesResponse {
@@ -10,6 +11,7 @@ export interface ProductionQueueResourcesResponse {
 }
 
 export interface ProductionQueueWorkResponse {
+  executorListIncluded?: true;
   items?: ProductionQueueWork[];
   error?: string;
   status?: number;
