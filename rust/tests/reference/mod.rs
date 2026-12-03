@@ -12,6 +12,22 @@ use serde_json::{Value, json};
 use sqlx::PgPool;
 use std::panic::AssertUnwindSafe;
 
+async fn auth_check(Json(body): Json<Value>) -> Json<Value> {
+    let identity = match body["token"].as_str() {
+        Some("qa.owner.token") => (1, "Gantt Owner", "gantt-owner"),
+        Some("qa.outsider.token") => (2, "Gantt Outsider", "gantt-outsider"),
+        Some("qa.date-owner.token") => (1, "Date Owner", "date-owner"),
+        Some("qa.date-outsider.token") => (2, "Date Outsider", "date-outsider"),
+        Some("qa.date-second.token") => (3, "Date second executor", "date-second-executor"),
+        Some("qa.column-owner.token") => (1, "column-owner", "column-status-owner"),
+        Some("qa.column-outsider.token") => (2, "column-outsider", "column-status-outsider"),
+        Some("qa.archive-owner.token") => (1, "Owner", "archive-owner"),
+        Some("qa.archive-outsider.token") => (2, "Outsider", "archive-outsider"),
+        _ => return Json(json!({"ok":false})),
+    };
+    Json(json!({"ok":true,"user":{"id":identity.0,"login":identity.1,"tabel":identity.2}}))
+}
+
 pub struct Case {
     db: PgPool,
     server: Server,
@@ -30,11 +46,7 @@ impl Case {
             let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
             let authority = format!("http://{}", listener.local_addr()?);
             let service = Router::new()
-                .route("/api/auth/check", post(|Json(body):Json<Value>|async move {
-                    let id = match body["token"].as_str() {Some("qa.owner.token")=>1,Some("qa.outsider.token")=>2,_=>0};
-                    Json(json!({"ok":id>0,"user":{"id":id,"login":if id==1 {"Gantt Owner"} else {"Gantt Outsider"},
-                        "tabel":if id==1 {"gantt-owner"} else {"gantt-outsider"}}}))
-                }))
+                .route("/api/auth/check", post(auth_check))
                 .route("/api/authorization/me",get(||async {Json(json!({"permissions":[
                     {"resource_code":"production.tasks","action":"view"},{"resource_code":"general.projects","action":"view"},
                     {"resource_code":"general.time-tracking","action":"view"},{"resource_code":"general.time-tracking","action":"create"}]}))}))
@@ -64,6 +76,21 @@ impl Case {
         data: Option<&Value>,
         status: u16,
     ) -> Result<Value> {
+        let (actual, body) = self.response(user, method.clone(), path, data).await?;
+        ensure!(
+            actual == status,
+            "{method} {path}: expected {status}, got {actual}: {body}"
+        );
+        Ok(body)
+    }
+
+    async fn response(
+        &self,
+        user: Option<&str>,
+        method: Method,
+        path: &str,
+        data: Option<&Value>,
+    ) -> Result<(u16, Value)> {
         let mut req = self
             .http
             .request(method.clone(), format!("{}/api{path}", self.server.address))
@@ -77,15 +104,13 @@ impl Case {
         let res = req.send().await?;
         let actual = res.status().as_u16();
         let text = res.text().await?;
-        ensure!(
-            actual == status,
-            "{method} {path}: expected {status}, got {actual}: {text}"
-        );
-        if text.is_empty() {
-            Ok(Value::Null)
+        let body = if text.is_empty() {
+            Value::Null
         } else {
-            serde_json::from_str(&text).context("JSON response")
-        }
+            serde_json::from_str(&text)
+                .with_context(|| format!("JSON response: {actual} {text}"))?
+        };
+        Ok((actual, body))
     }
     async fn get(&self, path: &str) -> Result<Value> {
         self.request(Some("qa.owner.token"), Method::GET, path, None, 200)
@@ -112,4 +137,8 @@ macro_rules! reference_test {
     };
 }
 
+mod archive;
+mod columns;
+mod dates;
+mod events;
 mod gantt;

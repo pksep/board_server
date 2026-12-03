@@ -8,27 +8,12 @@ use crate::{
 };
 use axum::{
     Extension, Json,
-    extract::{Path, Query, Request, State},
+    extract::{Path, Query, State},
     http::{HeaderMap, StatusCode},
-    middleware::Next,
-    response::{IntoResponse, Response},
 };
 use serde_json::{Value, json};
 
 type Params = Query<Vec<(String, String)>>;
-
-pub async fn authorize(
-    State(app): Db,
-    Extension(user): User,
-    req: Request,
-    next: Next,
-) -> Response {
-    match app.auth.permissions(&user,false).await {
-        Ok(grants) if grants.iter().any(|(r,a)| a=="view" && matches!(r.as_str(),"production.overview"|"production.tasks"))=>next.run(req).await,
-        Ok(_)=>(StatusCode::FORBIDDEN,Json(json!({"statusCode":403,"message":{"code":"PERMISSION_DENIED","message":"Для просмотра загрузки нужно право просмотра производства или ПЗ","requirementMode":"anyOf","requiredPermissions":[{"resource":"production.overview","action":"view"},{"resource":"production.tasks","action":"view"}]}}))).into_response(),
-        Err(e)=>e.into_response()
-    }
-}
 
 pub async fn gantt(
     State(app): Db,
@@ -53,29 +38,14 @@ pub async fn gantt(
     Ok(Json(result))
 }
 pub async fn workload(State(app): Db, Query(params): Params) -> ApiResult<Json<Vec<Value>>> {
-    let f = Filters(params);
-    let (start, end) = (
-        f.date("start")?.ok_or(INVALID)?,
-        f.date("end")?.ok_or(INVALID)?,
-    );
-    let debt = f.date("debtBefore")?;
-    let ids = f.ids("erpUserIds", 250)?;
-    if end <= start
-        || end - start > chrono::Duration::days(31)
-        || debt.is_some_and(|d| d > start)
-        || (ids.is_empty()
-            && f.0
-                .iter()
-                .any(|(k, _)| k.trim_end_matches("[]") == "erpUserIds"))
-    {
-        return Err(INVALID);
-    }
+    let query =
+        crate::workload_query::WorkloadQuery::parse(&Filters(params)).map_err(|_| INVALID)?;
     let rows = sqlx::query_scalar(include_str!("workload.sql"))
-        .bind(ids)
-        .bind(start.to_rfc3339())
-        .bind(end.to_rfc3339())
-        .bind(debt.map(|d| d.to_rfc3339()))
-        .bind(f.flag("onlyProductionProjects")?)
+        .bind(query.users)
+        .bind(query.start.to_rfc3339())
+        .bind(query.end.to_rfc3339())
+        .bind(query.debt.map(|d| d.to_rfc3339()))
+        .bind(query.production_only)
         .fetch_all(&app.db)
         .await?;
     Ok(Json(rows.into_iter().map(dates).collect()))
@@ -173,10 +143,15 @@ pub async fn executor(
     Query(params): Params,
     headers: HeaderMap,
 ) -> ApiResult<Json<Value>> {
-    let mut f = Filters(params);
-    let id = f.number("erpUserId", 1, i32::MAX)?.ok_or(INVALID)?;
-    f.0.retain(|(k, _)| k == "limit" || k == "offset");
-    page(&app, &user, &headers, f, Some(id)).await
+    let (filters, id) = executor_filters(Filters(params))?;
+    page(&app, &user, &headers, filters, Some(id.ok_or(INVALID)?)).await
+}
+
+pub(crate) fn executor_filters(mut filters: Filters) -> ApiResult<(Filters, Option<i32>)> {
+    let id = filters.number("erpUserId", 1, i32::MAX)?;
+    filters.0.retain(|(k, _)| k == "limit" || k == "offset");
+    filters.0.push(("scope".into(), "assigned".into()));
+    Ok((filters, id))
 }
 pub async fn counts(
     State(app): Db,

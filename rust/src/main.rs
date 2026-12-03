@@ -14,6 +14,7 @@ mod mcp;
 mod mcp_tools;
 mod migrations;
 mod operations;
+mod permissions;
 mod planning;
 mod projects;
 mod realtime;
@@ -28,6 +29,7 @@ mod tasks;
 mod time;
 mod users;
 mod validation;
+mod workload_query;
 
 use anyhow::{Context, Result, bail, ensure};
 use futures_util::StreamExt;

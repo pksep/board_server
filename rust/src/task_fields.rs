@@ -256,7 +256,10 @@ pub async fn apply(
             .zip(state["startDate"].as_str())
             .is_some_and(|(d, s)| parse_date(d) < parse_date(s))
     {
-        return Err(INVALID);
+        return Err(ApiError(
+            StatusCode::BAD_REQUEST,
+            "Требуемое время готовности не может быть раньше даты начала работ",
+        ));
     }
     Ok(())
 }

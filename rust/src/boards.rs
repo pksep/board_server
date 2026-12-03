@@ -180,7 +180,13 @@ async fn archive(app: &crate::http::App, user: i32, id: i32, restore: bool) -> A
     Ok(value)
 }
 pub async fn delete(State(app): Db, Extension(user): User, Path(id): Path<i32>) -> ApiResult<()> {
-    archive(&app, user.id, id, false).await?;
+    archive(&app, user.id, id, false).await.map_err(|error| {
+        if error.0 == StatusCode::INTERNAL_SERVER_ERROR {
+            ApiError(error.0, "Ошибка при удалении доски")
+        } else {
+            error
+        }
+    })?;
     Ok(())
 }
 pub async fn restore(

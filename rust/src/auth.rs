@@ -42,7 +42,22 @@ fn unavailable() -> ApiError {
     )
 }
 
-fn cookie_values(headers: &HeaderMap, name: &str) -> Vec<String> {
+// JavaScript encodeURIComponent, used by the ERP cookie transport.
+fn encode_cookie_component(value: &str) -> percent_encoding::PercentEncode<'_> {
+    const RESERVED: &percent_encoding::AsciiSet = &percent_encoding::NON_ALPHANUMERIC
+        .remove(b'-')
+        .remove(b'_')
+        .remove(b'.')
+        .remove(b'!')
+        .remove(b'~')
+        .remove(b'*')
+        .remove(b'\'')
+        .remove(b'(')
+        .remove(b')');
+    percent_encoding::utf8_percent_encode(value, RESERVED)
+}
+
+pub(crate) fn cookie_values(headers: &HeaderMap, name: &str) -> Vec<String> {
     let mut values = Vec::new();
     for line in headers.get_all(header::COOKIE) {
         for pair in line.to_str().unwrap_or("").split(';') {
@@ -62,13 +77,16 @@ fn cookie_values(headers: &HeaderMap, name: &str) -> Vec<String> {
     values
 }
 
-fn candidates(headers: &HeaderMap) -> ApiResult<Vec<String>> {
+fn candidates(headers: &HeaderMap, parsed_access_cookie: Option<&str>) -> ApiResult<Vec<String>> {
     if headers.contains_key(header::AUTHORIZATION) {
         let mut auth = headers.get_all(header::AUTHORIZATION).iter();
         let value = auth
             .next()
             .and_then(|v| v.to_str().ok())
             .ok_or_else(unauthorized)?;
+        if value.trim() != value {
+            return Err(unauthorized());
+        }
         let mut parts = value.split_ascii_whitespace();
         let token = match (parts.next(), parts.next(), parts.next()) {
             (Some(scheme), Some(token), None) if scheme.eq_ignore_ascii_case("bearer") => token,
@@ -79,12 +97,23 @@ fn candidates(headers: &HeaderMap) -> ApiResult<Vec<String>> {
         }
         return Ok(vec![token.to_owned()]);
     }
-    let values = cookie_values(headers, "access_token");
+    let values = if headers.contains_key(header::COOKIE) {
+        cookie_values(headers, "access_token")
+    } else {
+        parsed_access_cookie
+            .filter(|s| !s.is_empty())
+            .map(str::to_owned)
+            .into_iter()
+            .collect()
+    };
     if values.len() > 8 || values.iter().any(|v| v.len() > 16384) {
         return Err(unauthorized());
     }
     Ok(values)
 }
+
+#[cfg(test)]
+mod candidate_reference;
 
 fn central_token(token: &str) -> bool {
     token
@@ -164,15 +193,18 @@ impl Auth {
         session: &Session,
         delegated: bool,
     ) -> ApiResult<Vec<(String, String)>> {
-        let token = session.access_token.as_deref().ok_or_else(unauthorized)?;
+        let token = session
+            .access_token
+            .as_deref()
+            .filter(|s| !s.is_empty())
+            .ok_or_else(unauthorized)?;
         let base = self
             .erp
             .as_deref()
             .ok_or_else(unavailable)?
             .trim_end_matches('/');
         let sep = if base.ends_with("/api") { "" } else { "/api" };
-        let cookie =
-            percent_encoding::utf8_percent_encode(token, percent_encoding::NON_ALPHANUMERIC);
+        let cookie = encode_cookie_component(token);
         let request = self.client.get(format!("{base}{sep}/authorization/me"));
         let request = if delegated {
             request.bearer_auth(token)
@@ -219,8 +251,7 @@ impl Auth {
         };
         let base = base.trim_end_matches('/');
         let prefix = if base.ends_with("/api") { "" } else { "/api" };
-        let cookie =
-            percent_encoding::utf8_percent_encode(token, percent_encoding::NON_ALPHANUMERIC);
+        let cookie = encode_cookie_component(token);
         let result = self
             .client
             .get(format!("{base}{prefix}/users/list/true/false"))
@@ -237,6 +268,26 @@ impl Auth {
             .map_err(|_| unavailable())?;
         Ok(Some(result))
     }
+    fn http_client() -> reqwest::Result<reqwest::Client> {
+        reqwest::Client::builder()
+            .no_proxy()
+            .redirect(reqwest::redirect::Policy::none())
+            .timeout(Duration::from_secs(3))
+            .build()
+    }
+
+    #[cfg(test)]
+    pub(crate) fn with_test_erp(erp: String) -> Self {
+        Self {
+            central: None,
+            erp: Some(erp),
+            key: None,
+            local_dev: false,
+            origin: None,
+            client: Self::http_client().unwrap(),
+        }
+    }
+
     pub fn from_env() -> anyhow::Result<Self> {
         let central = setting("AUTH_SERVICE_URL");
         let local_dev = setting("APPLICATION_TYPE").as_deref() == Some("development")
@@ -270,11 +321,7 @@ impl Auth {
                 })
                 .transpose()?
                 .map(|url| url.origin().ascii_serialization()),
-            client: reqwest::Client::builder()
-                .no_proxy()
-                .redirect(reqwest::redirect::Policy::none())
-                .timeout(Duration::from_secs(3))
-                .build()?,
+            client: Self::http_client()?,
         })
     }
 
@@ -369,7 +416,7 @@ impl Auth {
         let board = cookie_values(headers, "board_token");
         let (user, cookie, access_token) = if self.central.is_some() {
             let mut verified = None;
-            for token in candidates(headers)? {
+            for token in candidates(headers, None)? {
                 if !possible_jwt(&token) {
                     continue;
                 }

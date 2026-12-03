@@ -170,8 +170,8 @@ pub async fn serve(
         )
         .route("/api/tasks/time-report", get(crate::time::task_report))
         .route_layer(middleware::from_fn_with_state(
-            app.clone(),
-            crate::time::authorize,
+            app.auth.clone(),
+            crate::permissions::authorize,
         ));
     let planning = Router::new()
         .route("/api/tasks/by-executor", get(crate::task_views::executor))
@@ -180,8 +180,8 @@ pub async fn serve(
             get(crate::task_views::workload),
         )
         .route_layer(middleware::from_fn_with_state(
-            app.clone(),
-            crate::task_views::authorize,
+            app.auth.clone(),
+            crate::permissions::authorize,
         ));
     let operations = Router::new()
         .merge(planning)

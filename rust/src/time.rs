@@ -5,46 +5,16 @@ use crate::{
 };
 use axum::{
     Extension, Json,
-    extract::{Path, Query, Request, State},
-    http::{Method, StatusCode},
-    middleware::Next,
-    response::{IntoResponse, Response},
+    extract::{Path, Query, State},
+    http::StatusCode,
 };
 use chrono::{DateTime, NaiveDate, NaiveDateTime, Utc};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
-pub async fn authorize(
-    State(app): Db,
-    Extension(user): User,
-    req: Request,
-    next: Next,
-) -> Response {
-    let mut required = vec![("general.time-tracking", "view")];
-    if req.method() == Method::POST {
-        required.push(("general.time-tracking", "create"));
-    }
-    if req.uri().path().ends_with("/tasks/time-report") {
-        required.push(("general.projects", "view"));
-    }
-    let delegated = req.extensions().get::<crate::mcp::Delegated>().is_some();
-    let permissions = match app.auth.permissions(&user, delegated).await {
-        Ok(p) => p,
-        Err(e) => return e.into_response(),
-    };
-    if !required.iter().all(|(resource, action)| {
-        permissions
-            .iter()
-            .any(|(r, a)| r == resource && a == action)
-    }) {
-        return (StatusCode::FORBIDDEN,Json(json!({"statusCode":403,"message":{"code":"PERMISSION_DENIED","message":"Недостаточно прав для учёта времени",
-            "requirementMode":"allOf","requiredPermissions":required.iter().map(|(r,a)|json!({"resource":r,"action":a})).collect::<Vec<_>>()}}))).into_response();
-    }
-    next.run(req).await
-}
-
 #[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
+#[cfg_attr(test, derive(serde::Serialize))]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct Entry {
     user_id: Option<i32>,
     duration_minutes: i32,
@@ -123,8 +93,10 @@ pub async fn add_task(
 pub async fn standalone(
     State(app): Db,
     Extension(user): User,
-    Json(body): Json<Entry>,
+    body: Result<Json<Entry>, axum::extract::rejection::JsonRejection>,
 ) -> ApiResult<(StatusCode, Json<Value>)> {
+    let Json(body) =
+        body.map_err(|_| ApiError(StatusCode::BAD_REQUEST, "Некорректная запись времени"))?;
     insert(&app, &user, None, body).await
 }
 

@@ -16,11 +16,7 @@ impl From<Violation> for ApiError {
     }
 }
 
-pub fn title<'a>(
-    body: &'a Value,
-    required: bool,
-    task: bool,
-) -> Result<Option<&'a str>, Violation> {
+pub fn title(body: &Value, required: bool, task: bool) -> Result<Option<&str>, Violation> {
     let Some(value) = body.get("title") else {
         if required {
             return Err(Violation {
