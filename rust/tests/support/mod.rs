@@ -130,7 +130,8 @@ impl TestDb {
 
     pub async fn finish(self) -> Result<()> {
         self.db.close().await;
-        sqlx::query(&format!("DROP DATABASE {}", self.name))
+        // PostgreSQL can still be releasing connections from the stopped test server.
+        sqlx::query(&format!("DROP DATABASE {} WITH (FORCE)", self.name))
             .execute(&self.admin)
             .await?;
         self.admin.close().await;
