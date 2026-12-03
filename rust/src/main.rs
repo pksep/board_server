@@ -18,6 +18,8 @@ mod permissions;
 mod planning;
 mod projects;
 mod realtime;
+#[cfg(test)]
+mod reference_db;
 mod rpc;
 mod storage;
 mod tags;

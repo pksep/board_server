@@ -7,6 +7,9 @@ use serde_json::{Value, json};
 use sqlx::PgConnection;
 use std::collections::BTreeSet;
 
+#[cfg(test)]
+mod member_reference;
+
 pub const INVALID: ApiError = ApiError(StatusCode::BAD_REQUEST, "Некорректные поля задачи");
 pub const DENIED: ApiError = ApiError(
     StatusCode::FORBIDDEN,
@@ -46,16 +49,23 @@ pub fn ids(v: &Value) -> ApiResult<Vec<i32>> {
     }
     Ok(values.into_iter().collect())
 }
+pub(crate) async fn active_members(
+    db: &mut PgConnection,
+    project: i32,
+    selected: Option<&[i32]>,
+) -> ApiResult<Vec<i32>> {
+    Ok(sqlx::query_scalar("SELECT m.user_id FROM project_members m JOIN users u ON u.id=m.user_id AND u.ban=false WHERE m.project_id=$1 AND ($2::int[] IS NULL OR m.user_id=ANY($2)) ORDER BY m.user_id FOR SHARE OF m,u").bind(project).bind(selected).fetch_all(db).await?)
+}
+
 pub async fn members(db: &mut PgConnection, project: i32, values: &[i32]) -> ApiResult<()> {
     if values.is_empty() {
         return Ok(());
     }
-    let rows:Vec<i32>=sqlx::query_scalar("SELECT m.user_id FROM project_members m JOIN users u ON u.id=m.user_id AND u.ban=false WHERE m.project_id=$1 AND m.user_id=ANY($2) ORDER BY m.user_id FOR SHARE OF m,u")
-        .bind(project).bind(values).fetch_all(db).await?;
+    let rows = active_members(db, project, Some(values)).await?;
     if values.iter().any(|n| !rows.contains(n)) {
         return Err(ApiError(
             StatusCode::BAD_REQUEST,
-            "Сотрудник не является активным участником проекта",
+            "Исполнителями могут быть только активные участники проекта",
         ));
     }
     Ok(())
@@ -250,11 +260,17 @@ pub async fn apply(
         };
         state[k] = val;
     }
-    if body.get("dueDate").is_some()
-        && state["dueDate"]
-            .as_str()
-            .zip(state["startDate"].as_str())
-            .is_some_and(|(d, s)| parse_date(d) < parse_date(s))
+    if body.get("dueDate").is_some() {
+        validate_date_order(state)?;
+    }
+    Ok(())
+}
+
+pub fn validate_date_order(state: &Value) -> ApiResult<()> {
+    if state["dueDate"]
+        .as_str()
+        .zip(state["startDate"].as_str())
+        .is_some_and(|(d, s)| parse_date(d) < parse_date(s))
     {
         return Err(ApiError(
             StatusCode::BAD_REQUEST,
@@ -262,6 +278,43 @@ pub async fn apply(
         ));
     }
     Ok(())
+}
+pub fn update_changes(before: &Value, after: &Value) -> Value {
+    static EMPTY_EDITOR: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
+        regex::Regex::new(r"(?i)&(?:nbsp|#160|#xA0);|<br\s*/?>|</?(?:p|div)(?:\s[^>]*)?>").unwrap()
+    });
+    let normalize = |row: &Value| {
+        let mut row = row.clone();
+        let text = row["description"].as_str().unwrap_or("").trim();
+        row["description"] = json!(if EMPTY_EDITOR.replace_all(text, "").trim().is_empty() {
+            ""
+        } else {
+            text
+        });
+        row
+    };
+    changes(
+        &normalize(before),
+        &normalize(after),
+        &[
+            "linkedEntity",
+            "title",
+            "description",
+            "priority",
+            "dueDate",
+            "startDate",
+            "customAttributeValues",
+            "approvalStatus",
+            "parentTaskId",
+            "columnId",
+            "order",
+            "assigneeIds",
+            "controllerIds",
+            "responsibleIds",
+            "timeNormMinutes",
+            "tagIds",
+        ],
+    )
 }
 pub fn changes(before: &Value, after: &Value, fields: &[&str]) -> Value {
     Value::Array(

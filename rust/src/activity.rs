@@ -174,7 +174,7 @@ pub async fn mark(
 pub struct Event<'a> {
     pub project: i32,
     pub task: i32,
-    pub actor: i32,
+    pub actor: Option<i32>,
     pub action: &'a str,
     pub changes: Value,
     pub metadata: Value,
@@ -219,15 +219,15 @@ pub async fn record(db: &mut PgConnection, e: Event<'_>) -> Result<(i32, Vec<i32
         None
     };
     let id=sqlx::query_scalar(r#"INSERT INTO activity_events(project_id,entity_type,entity_id,action_type,actor_user_id,changes,metadata,"createdAt")
-        SELECT $1,'task',$2,$3,$4,$5,$6::jsonb || jsonb_build_object('activityTaskTitle',t.title,'activityTaskNumber',coalesce($7,t.task_number),'activityProjectPrefix',p.prefix),now()
-        FROM tasks t JOIN projects p ON p.id=$1 WHERE t.id=$8 RETURNING id"#)
+        VALUES($1,'task',$2,$3,$4,$5,$6::jsonb || coalesce((SELECT jsonb_build_object('activityTaskTitle',t.title,'activityTaskNumber',coalesce($7,t.task_number),'activityProjectPrefix',p.prefix)
+        FROM tasks t JOIN projects p ON p.id=$1 WHERE t.id=$8),'{}'::jsonb),now()) RETURNING id"#)
         .bind(e.project).bind(e.task.to_string()).bind(e.action).bind(e.actor).bind(&e.changes).bind(&e.metadata).bind(old_number).bind(e.task).fetch_one(&mut *db).await?;
     let recipients=sqlx::query_scalar("WITH history AS(SELECT user_id FROM task_assignees WHERE task_id=$1 UNION SELECT id FROM users WHERE id=ANY($2)),
         responsible AS(SELECT u.id AS user_id FROM tasks t JOIN users u ON u.id=ANY(t.responsible_ids) WHERE t.id=$1)
         INSERT INTO activity_event_recipients(event_id,user_id,history_visible,notification_kind)
         SELECT $3,user_id,history.user_id IS NOT NULL,CASE WHEN user_id=$4 THEN NULL WHEN user_id=ANY($5) THEN 'assigned'
         WHEN responsible.user_id IS NOT NULL THEN $6 END FROM history FULL JOIN responsible USING(user_id)
-        WHERE history.user_id IS NOT NULL OR (user_id<>$4 AND (user_id=ANY($5) OR $6::text IS NOT NULL)) ON CONFLICT DO NOTHING RETURNING user_id")
+        WHERE history.user_id IS NOT NULL OR (user_id IS DISTINCT FROM $4 AND (user_id=ANY($5) OR $6::text IS NOT NULL)) ON CONFLICT DO NOTHING RETURNING user_id")
         .bind(e.task).bind(additional).bind(id).bind(e.actor).bind(new_resp).bind(kind).fetch_all(db).await?;
     Ok((id, recipients))
 }
@@ -271,7 +271,7 @@ pub async fn comment(db: &PgPool, rt: &Realtime, body: Value) -> Result<bool, sq
         Event {
             project,
             task: c.task_id,
-            actor,
+            actor: Some(actor),
             action: "commented",
             changes: json!([]),
             metadata: json!({"commentId":c.comment_id,"commentCreatedAt":c.created_at}),

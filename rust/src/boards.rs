@@ -52,13 +52,7 @@ async fn members(
     project: i32,
     specified: Option<&Value>,
 ) -> ApiResult<Value> {
-    let active = sqlx::query_scalar::<_, i32>(
-        "SELECT m.user_id FROM project_members m JOIN users u ON u.id=m.user_id
-        WHERE m.project_id=$1 AND u.ban=false ORDER BY m.user_id FOR SHARE OF u,m",
-    )
-    .bind(project)
-    .fetch_all(db)
-    .await?;
+    let active = crate::task_fields::active_members(db, project, None).await?;
     if let Some(ids) = crate::validation::board_members(specified)? {
         if ids.iter().any(|id| !active.contains(id)) {
             return Err(ApiError(

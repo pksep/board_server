@@ -48,17 +48,42 @@ async fn reorder(
     task: i32,
     requested: Option<i32>,
 ) -> ApiResult<i32> {
-    let mut ids:Vec<i32>=sqlx::query_scalar(r#"SELECT id FROM tasks WHERE id<>$1 AND column_id=$2 AND parent_task_id IS NULL AND "deletedAt" IS NULL ORDER BY "order",id FOR UPDATE"#)
+    let mut siblings:Vec<(i32,i32,bool)>=sqlx::query_as(r#"SELECT id,"order",coalesce(cardinality(controller_ids),0)=0 FROM tasks WHERE id<>$1 AND column_id=$2 AND parent_task_id IS NULL AND "deletedAt" IS NULL ORDER BY "order",id FOR UPDATE"#)
         .bind(task).bind(column).fetch_all(&mut *db).await?;
-    let order = requested.unwrap_or(0).clamp(0, ids.len() as i32);
+    let order = requested.unwrap_or(0).clamp(0, siblings.len() as i32);
     if requested.is_some() {
-        ids.insert(order as usize, task)
+        let current=sqlx::query_as(r#"SELECT id,"order",coalesce(cardinality(controller_ids),0)=0 FROM tasks WHERE id=$1 AND "deletedAt" IS NULL FOR UPDATE"#).bind(task).fetch_one(&mut *db).await?;
+        siblings.insert(order as usize, current);
     }
-    sqlx::query(r#"UPDATE tasks t SET "order"=pos-1,"updatedAt"=now(),controller_ids=CASE WHEN cardinality(t.controller_ids)>0 THEN t.controller_ids ELSE ARRAY[p.created_by_id] END
-        FROM unnest($1::int[]) WITH ORDINALITY v(id,pos),board_columns c JOIN boards b ON b.id=c.board_id JOIN projects p ON p.id=b.project_id
-        WHERE t.id=v.id AND c.id=t.column_id AND t."order"<>pos-1"#).bind(ids).execute(db).await?;
+    persist_orders(db, &siblings).await?;
     Ok(order)
 }
+async fn persist_orders(db: &mut PgConnection, ordered: &[(i32, i32, bool)]) -> ApiResult<()> {
+    let mut ids = vec![];
+    let mut orders = vec![];
+    for (new, &(id, old, legacy)) in ordered.iter().enumerate() {
+        let new = new as i32;
+        if old == new {
+            continue;
+        }
+        if legacy {
+            sqlx::query(r#"UPDATE tasks t SET "order"=$2,"updatedAt"=now(), controller_ids=ARRAY[p.created_by_id] FROM board_columns c JOIN boards b ON b.id=c.board_id JOIN projects p ON p.id=b.project_id
+                WHERE t.id=$1 AND c.id=t.column_id AND t."deletedAt" IS NULL"#).bind(id).bind(new).execute(&mut *db).await?;
+        } else {
+            ids.push(id);
+            orders.push(new);
+        }
+    }
+    if !ids.is_empty() {
+        sqlx::query(r#"UPDATE tasks t SET "order"=v.position,"updatedAt"=now() FROM unnest($1::int[],$2::int[]) v(id,position) WHERE t.id=v.id AND t."deletedAt" IS NULL"#)
+            .bind(&ids).bind(&orders).execute(db).await?;
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod order_reference;
+
 pub async fn reparent(
     db: &mut PgConnection,
     ctx: &Context,
@@ -140,7 +165,10 @@ pub async fn relocate(
     let cross_project = src.project != dest.project;
     let is_child = !task["parentTaskId"].is_null();
     if is_child && cross_board {
-        return Err(INVALID);
+        return Err(ApiError(
+            StatusCode::BAD_REQUEST,
+            "Подзадачу можно перемещать только между колонками текущей доски",
+        ));
     }
     let tasks = if cross_board {
         hierarchy(&mut tx, root, src.project, false).await?
@@ -209,7 +237,7 @@ pub async fn relocate(
             if !cross_project && direction == "out" {
                 continue;
             }
-            events.push(record(&mut tx,Event{project,task:*id,actor:user.id,action:"moved",changes:delta.clone(),metadata:json!({"rootTaskId":root_id,"hierarchySize":tasks.len(),"direction":direction})}).await?);
+            events.push(record(&mut tx,Event{project,task:*id,actor:Some(user.id),action:"moved",changes:delta.clone(),metadata:json!({"rootTaskId":root_id,"hierarchySize":tasks.len(),"direction":direction})}).await?);
         }
     }
     let row = write::result(&mut tx, root, &dest).await?;
@@ -221,19 +249,8 @@ pub async fn relocate(
     if cross_board {
         let payload = json!({"task":row,"taskIds":tasks,"fromProjectId":src.project,"toProjectId":dest.project,"fromBoardId":src.board,
             "toBoardId":dest.board,"fromColumnId":src.column,"toColumnId":dest.column,"order":order});
-        if cross_project {
-            for id in &tasks {
-                app.realtime
-                    .board(src.board, "task:deleted", &json!({"id":id}))
-                    .await;
-            }
-        } else {
-            app.realtime
-                .board(src.board, "task:relocated", &payload)
-                .await;
-        }
         app.realtime
-            .board(dest.board, "task:relocated", &payload)
+            .relocated(src.board, dest.board, &tasks, &payload)
             .await;
     } else {
         app.realtime.board(dest.board,"task:moved",&json!({"taskId":root,"taskIds":tasks,"fromColumnId":src.column,"toColumnId":dest.column,"order":order})).await;
@@ -257,7 +274,7 @@ pub async fn delete(
         Event {
             project: ctx.project,
             task: id,
-            actor: user.id,
+            actor: Some(user.id),
             action: "deleted",
             changes: changes(&row, &Value::Null, &["title", "columnId", "parentTaskId"]),
             metadata: json!({"taskNumber":row["taskNumber"]}),
@@ -312,7 +329,7 @@ pub async fn restore(
                 Event {
                     project: ctx.project,
                     task: id,
-                    actor: user.id,
+                    actor: Some(user.id),
                     action: "updated",
                     changes: json!([{"field":"archived","before":true,"after":false}]),
                     metadata: json!({"taskNumber":task["taskNumber"]}),

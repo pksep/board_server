@@ -12,6 +12,15 @@ use upstream::Upstream;
 
 async fn auth_check(Json(body): Json<Value>) -> Json<Value> {
     let identity = match body["token"].as_str() {
+        Some("qa.activity-owner.token") => (98300, "Activity owner", "activity-owner"),
+        Some("qa.activity-first.token") => (98301, "Activity first", "activity-first"),
+        Some("qa.activity-second.token") => (98302, "Activity second", "activity-second"),
+        Some("qa.activity-outsider.token") => (98303, "Activity outsider", "activity-outsider"),
+        Some("qa.service.token") => (7, "Admin.A.A", "service-7"),
+        Some("qa.project.token") => (42, "User 42", "prj-42"),
+        Some("qa.member.token") => (20, "User 20", "prj-20"),
+        Some("qa.nonmember.token") => (30, "User 30", "prj-30"),
+        Some("qa.read-owner.token") => (10, "User 10", "prj-10"),
         Some("qa.reader.token") => (17, "Reader", "reader-17"),
         Some("qa.page.token") => (7, "User 7", "page-7"),
         Some("isolated-session") => (7, "Counter reader", "counter-reader"),
@@ -48,6 +57,7 @@ pub struct Case {
     server: Server,
     upstream: Upstream,
     http: Client,
+    channel: lapin::Channel,
 }
 
 impl Case {
@@ -74,6 +84,7 @@ impl Case {
             authorities.spawn(async move { axum::serve(listener, service).await });
             let case = Case {
                 db: db.db.clone(),
+                channel: db.channel.clone(),
                 upstream,
                 server: db.start(
                     &db.url,
@@ -177,6 +188,7 @@ macro_rules! legacy_case {
 }
 mod access_tokens;
 mod accounts;
+mod activity_feed;
 mod archive;
 mod columns;
 mod comment_responses;
@@ -186,5 +198,8 @@ mod events;
 mod gantt;
 mod pagination;
 mod production;
+mod project_operations;
+mod task_services;
 mod time_report;
 mod upstream;
+mod user_messages;

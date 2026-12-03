@@ -3,7 +3,7 @@ use crate::{
     http::ApiError,
 };
 use axum::{
-    Extension, Json,
+    Extension,
     extract::{Request, State},
     http::{Method, StatusCode},
     middleware::Next,
@@ -133,11 +133,7 @@ pub struct Rejection(pub StatusCode, pub Value);
 
 impl IntoResponse for Rejection {
     fn into_response(self) -> Response {
-        (
-            self.0,
-            Json(json!({"statusCode":self.0.as_u16(),"message":self.1})),
-        )
-            .into_response()
+        crate::operations::Failure::http(self.0, self.1).into_response()
     }
 }
 

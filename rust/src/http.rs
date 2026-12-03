@@ -18,13 +18,16 @@ pub type ApiResult<T> = Result<T, ApiError>;
 #[derive(Debug)]
 pub struct ApiError(pub StatusCode, pub &'static str);
 
+impl std::fmt::Display for ApiError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(self.1)
+    }
+}
+impl std::error::Error for ApiError {}
+
 impl IntoResponse for ApiError {
     fn into_response(self) -> Response {
-        (
-            self.0,
-            Json(json!({"statusCode":self.0.as_u16(),"message":self.1})),
-        )
-            .into_response()
+        crate::operations::Failure::http(self.0, json!(self.1)).into_response()
     }
 }
 
@@ -67,14 +70,27 @@ async fn check(
     ))
 }
 
-async fn authenticated(
-    State(app): State<App>,
+async fn authenticated(State(app): State<App>, req: Request, next: Next) -> ApiResult<Response> {
+    let start = std::time::Instant::now();
+    let session = app.auth.session(&app.db, req.headers()).await;
+    with_session(req, next, session, start).await
+}
+
+pub(crate) async fn with_session(
     mut req: Request,
     next: Next,
+    session: ApiResult<crate::auth::Session>,
+    start: std::time::Instant,
 ) -> ApiResult<Response> {
-    let auth_start = std::time::Instant::now();
-    let session = app.auth.session(&app.db, req.headers()).await?;
-    let auth_ms = auth_start.elapsed().as_secs_f64() * 1000.;
+    let elapsed = crate::operations::AuthTime(start.elapsed().as_secs_f64() * 1000.);
+    let session = match session {
+        Ok(session) => session,
+        Err(error) => {
+            let mut response = error.into_response();
+            response.extensions_mut().insert(elapsed);
+            return Ok(response);
+        }
+    };
     let cookie = session
         .cookie
         .as_deref()
@@ -83,9 +99,7 @@ async fn authenticated(
         .map_err(|_| ApiError(StatusCode::INTERNAL_SERVER_ERROR, "Invalid session cookie"))?;
     req.extensions_mut().insert(session);
     let mut response = next.run(req).await;
-    response
-        .extensions_mut()
-        .insert(crate::operations::AuthTime(auth_ms));
+    response.extensions_mut().insert(elapsed);
     if let Some(cookie) = cookie {
         response.headers_mut().append(header::SET_COOKIE, cookie);
     }

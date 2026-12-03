@@ -2,6 +2,9 @@ use anyhow::{Context, Result, ensure};
 use sqlx::{Connection, PgConnection};
 use std::collections::HashSet;
 
+#[cfg(test)]
+mod reference;
+
 struct Migration {
     name: &'static str,
     up: &'static str,

@@ -12,6 +12,7 @@ axum = { version = "0.8", features = ["multipart"] }
 aws-sdk-s3 = { version = "1", default-features = false, features = ["behavior-version-latest","rt-tokio","default-https-client"] }
 uuid = { version = "1", features = ["v4"] }
 mime_guess = "2"
+regex = "1"
 base64 = "0.22"
 chrono = "0.4"
 jsonwebtoken = { version = "9", default-features = false }

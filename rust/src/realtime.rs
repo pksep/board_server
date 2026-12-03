@@ -124,6 +124,41 @@ impl Realtime {
     pub async fn board(&self, id: i32, event: &'static str, data: &Value) {
         self.emit(Room::Board(id), event, data).await;
     }
+    pub async fn relocated(&self, source: i32, destination: i32, tasks: &[i32], payload: &Value) {
+        let Some(ns) = self.io.of("/board") else {
+            return;
+        };
+        let source = Room::Board(source);
+        let destination = Room::Board(destination);
+        let sockets = ns.within(vec![source.name(), destination.name()]).sockets();
+        stream::iter(sockets)
+            .for_each_concurrent(8, |socket| async move {
+                let Some(session) = socket.extensions.get::<Session>() else {
+                    return;
+                };
+                if !valid(&socket, &self.db, &self.auth).await {
+                    return;
+                }
+                let rooms = socket.rooms();
+                let from = rooms.iter().any(|r| r.as_ref() == source.name());
+                let to = rooms.iter().any(|r| r.as_ref() == destination.name());
+                let can_read_source =
+                    from && source.can_read(session.id, &self.db).await.unwrap_or(false);
+                let can_read_destination = destination
+                    .can_read(session.id, &self.db)
+                    .await
+                    .unwrap_or(false);
+                if can_read_destination && (to || can_read_source) {
+                    let _ = socket.emit("task:relocated", payload);
+                } else if can_read_source {
+                    for id in tasks {
+                        let _ = socket.emit("task:deleted", &json!({"id":id}));
+                    }
+                }
+            })
+            .await;
+    }
+
     pub async fn availability(&self, id: i32, ban: bool) {
         self.notify(None, "user:availability", &json!({"id":id,"ban":ban}))
             .await;

@@ -798,6 +798,7 @@ dependencies = [
  "lapin",
  "mime_guess",
  "percent-encoding",
+ "regex",
  "reqwest",
  "serde",
  "serde_json",

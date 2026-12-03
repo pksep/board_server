@@ -188,13 +188,32 @@ pub async fn reorder(
     Json(body): Json<Reorder>,
 ) -> ApiResult<()> {
     body.validate()?;
-    let mut tx = app.db.begin().await?;
-    board_access(&mut tx, board, user.id).await?;
-    sqlx::query(r#"UPDATE board_columns c SET "order"=v.position::int-1,"updatedAt"=now() FROM unnest($1::int[]) WITH ORDINALITY v(id,position)
-        WHERE c.id=v.id AND c.board_id=$2 AND c."deletedAt" IS NULL"#).bind(&body.ids).bind(board).execute(&mut *tx).await?;
+    reorder_columns(&app.db, board, user.id, &body.ids, async |ids| {
+        app.realtime
+            .board(board, "column:reordered", &json!({"ids":ids}))
+            .await
+    })
+    .await
+}
+
+async fn reorder_columns(
+    pool: &sqlx::PgPool,
+    board: i32,
+    user: i32,
+    ids: &[i32],
+    notify: impl AsyncFnOnce(&[i32]),
+) -> ApiResult<()> {
+    let mut tx = pool.begin().await?;
+    board_access(&mut tx, board, user).await?;
+    if !ids.is_empty() {
+        sqlx::query(r#"UPDATE board_columns c SET "order"=v.position,"updatedAt"=now()
+            FROM (SELECT id,max(position)::int-1 AS position FROM unnest($1::int[]) WITH ORDINALITY AS pairs(id,position) GROUP BY id) v
+            WHERE c.id=v.id AND c.board_id=$2 AND c."deletedAt" IS NULL"#).bind(ids).bind(board).execute(&mut *tx).await?;
+    }
     tx.commit().await?;
-    app.realtime
-        .board(board, "column:reordered", &json!({"ids":body.ids}))
-        .await;
+    notify(ids).await;
     Ok(())
 }
+
+#[cfg(test)]
+mod reference;

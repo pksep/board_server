@@ -308,9 +308,26 @@ reference_test!(concurrent_partial_date_edits, SETUP, |t| {
     let socket = BoardEvents::listen(t, OWNER, 1).await?;
     let start = json!({"startDate":"2026-10-18T00:00:00Z"});
     let due = json!({"dueDate":"2026-10-12T00:00:00Z"});
-    let (a, b) = tokio::try_join!(
+    let mut gate = t.db.begin().await?;
+    sqlx::query("SELECT id FROM projects WHERE id=1 FOR UPDATE")
+        .execute(&mut *gate)
+        .await?;
+    let release_when_both_wait = async {
+        tokio::time::timeout(std::time::Duration::from_secs(10), async {
+            loop {
+                let waiting: i64 = sqlx::query_scalar("SELECT count(*) FROM pg_stat_activity WHERE datname=current_database() AND wait_event_type='Lock' AND query LIKE '%FOR NO KEY UPDATE OF p%'").fetch_one(&t.db).await?;
+                if waiting >= 2 { break; }
+                tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+            }
+            Ok::<_, anyhow::Error>(())
+        }).await??;
+        gate.commit().await?;
+        Ok::<_, anyhow::Error>(())
+    };
+    let (a, b, ()) = tokio::try_join!(
         t.response(Some(OWNER), Method::PUT, TASK, Some(&start)),
-        t.response(Some(OWNER), Method::PUT, TASK, Some(&due))
+        t.response(Some(OWNER), Method::PUT, TASK, Some(&due)),
+        release_when_both_wait
     )?;
     let mut responses = [a, b];
     responses.sort_by_key(|r| r.0);

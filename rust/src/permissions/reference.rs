@@ -2,7 +2,7 @@
 use super::*;
 use crate::{auth::cookie_values, filters::Filters};
 use axum::{
-    Router,
+    Json, Router,
     body::{Body, to_bytes},
     extract::Query,
     http::{HeaderMap, header},

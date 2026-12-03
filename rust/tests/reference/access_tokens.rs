@@ -70,6 +70,15 @@ async fn reject(t: &Case, token: &str, status: u16) -> Result<()> {
     check(t, token, status).await?;
     Ok(())
 }
+reference_test!(check_service_delegates_to_shared_auth, SETUP, |t| {
+    answer(t, "/api/auth/check", 200, json!({"ok":true,"user":user()}));
+    let body = check(t, "central-token", 201).await?;
+    local(&body);
+    let calls = t.upstream.calls();
+    assert_eq!(calls.len(), 1);
+    assert_eq!(calls[0].body, json!({"token":"central-token"}));
+});
+
 reference_test!(central_revoked, SETUP, |t| {
     answer(t, "/auth/introspect", 200, json!({"active":false}));
     reject(t, &central(), 401).await?;

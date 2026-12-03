@@ -146,7 +146,7 @@ pub async fn update(
     ))
 }
 
-async fn clear_assignments(db: &mut PgConnection, id: i32) -> ApiResult<()> {
+async fn clear_assignments(db: &mut PgConnection, id: i32) -> Result<(), sqlx::Error> {
     let deleted = sqlx::query("DELETE FROM task_assignees WHERE user_id=$1")
         .bind(id)
         .execute(&mut *db)
@@ -302,7 +302,22 @@ async fn sync_directory(db: &PgPool, rows: Vec<Value>) -> ApiResult<()> {
     Ok(())
 }
 
-pub async fn event(db: &PgPool, rt: &Realtime, key: &str, envelope: Value) -> ApiResult<()> {
+pub async fn event(db: &PgPool, rt: &Realtime, key: &str, envelope: Value) -> anyhow::Result<()> {
+    apply_event(db, key, envelope, async |id, ban| {
+        rt.availability(id, ban).await
+    })
+    .await
+}
+
+#[cfg(test)]
+mod event_reference;
+
+async fn apply_event(
+    db: &PgPool,
+    key: &str,
+    envelope: Value,
+    after_commit: impl AsyncFnOnce(i32, bool),
+) -> anyhow::Result<()> {
     let body = envelope
         .get("data")
         .filter(|v| !v.is_null())
@@ -311,13 +326,8 @@ pub async fn event(db: &PgPool, rt: &Realtime, key: &str, envelope: Value) -> Ap
     let erp = match &entity["id"] {
         Value::String(s) if !s.trim().is_empty() => s.trim().to_owned(),
         Value::Number(n) => n.to_string(),
-        _ => return Err(INVALID),
+        _ => anyhow::bail!("User event must contain an ERP user id"),
     };
-    let mut tx = db.begin().await?;
-    sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1,0))")
-        .bind(format!("board:auth:erp:{erp}"))
-        .execute(&mut *tx)
-        .await?;
     let mut fields = json!({});
     let kind = key.rsplit('.').next().unwrap_or("");
     if kind == "create" {
@@ -349,18 +359,20 @@ pub async fn event(db: &PgPool, rt: &Realtime, key: &str, envelope: Value) -> Ap
         {
             fields["ban"] = json!(b);
         }
-        sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1,0))")
-            .bind(format!("board:auth:tabel:{number}"))
-            .execute(&mut *tx)
-            .await?;
     } else if kind == "change" {
         if let Some(changes) = entity
             .get("changedFields")
             .or_else(|| entity.get("changeFields"))
             .filter(|v| !v.is_null())
         {
-            for change in changes.as_array().ok_or(INVALID)? {
-                let dest = match change["fieldName"].as_str().ok_or(INVALID)? {
+            for change in changes
+                .as_array()
+                .ok_or_else(|| anyhow::anyhow!("invalid field list"))?
+            {
+                let dest = match change["fieldName"]
+                    .as_str()
+                    .ok_or_else(|| anyhow::anyhow!("invalid field in ERP user change"))?
+                {
                     "initials" | "initial" => "initial",
                     "nickname" | "login" => "login",
                     "avatarUrl" | "image" => "image",
@@ -386,50 +398,68 @@ pub async fn event(db: &PgPool, rt: &Realtime, key: &str, envelope: Value) -> Ap
             entity["banned"]
                 .as_bool()
                 .or_else(|| entity["ban"].as_bool())
-                .ok_or(INVALID)?
+                .ok_or_else(|| anyhow::anyhow!("invalid ERP user event"))?
         );
     } else {
         return Ok(());
     }
-    let rows=sqlx::query_as::<_,(i32,bool)>("SELECT id,ban IS TRUE FROM users WHERE erp_id=$1 OR ($3 AND service_number=$2) ORDER BY id FOR UPDATE")
+    for attempt in 0..2 {
+        let mut tx = db.begin().await?;
+        sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1,0))")
+            .bind(format!("board:auth:erp:{erp}"))
+            .execute(&mut *tx)
+            .await?;
+        if let Some(number) = fields["serviceNumber"].as_str() {
+            sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1,0))")
+                .bind(format!("board:auth:tabel:{number}"))
+                .execute(&mut *tx)
+                .await?;
+        }
+        let rows=sqlx::query_as::<_,(i32,bool)>("SELECT id,ban IS TRUE FROM users WHERE erp_id=$1 OR ($3 AND service_number=$2) ORDER BY id FOR UPDATE")
         .bind(&erp).bind(fields["serviceNumber"].as_str()).bind(kind=="create").fetch_all(&mut *tx).await?;
-    if rows.len() > 1 {
-        return Err(ApiError(
-            StatusCode::CONFLICT,
-            "Conflicting Board user identities",
-        ));
-    }
-    let Some(&(uid, was_banned)) = rows.first() else {
-        if kind == "create" {
-            sqlx::query(r#"INSERT INTO users(erp_id,service_number,initial,login,image,role,ban,"createdAt","updatedAt")
-                VALUES($1,$2,$3,$4,$5,$6,$7,now(),now())"#)
+        if rows.len() > 1 {
+            anyhow::bail!("Conflicting Board users");
+        }
+        let Some(&(uid, was_banned)) = rows.first() else {
+            if kind == "create" {
+                let inserted = sqlx::query(r#"INSERT INTO users(erp_id,service_number,initial,login,image,role,ban,"createdAt","updatedAt")
+                VALUES($1,$2,$3,$4,$5,$6,$7,now(),now()) ON CONFLICT DO NOTHING"#)
                 .bind(&erp).bind(fields["serviceNumber"].as_str()).bind(fields["initial"].as_str().unwrap_or("User"))
                 .bind(fields["login"].as_str().map(str::to_owned).unwrap_or_else(||format!("user-{erp}")))
                 .bind(fields["image"].as_str()).bind(fields["role"].as_str().unwrap_or("-")).bind(fields["ban"].as_bool().unwrap_or(false)).execute(&mut *tx).await?;
+                if inserted.rows_affected() == 0 {
+                    tx.rollback().await?;
+                    if attempt == 0 {
+                        continue;
+                    }
+                    anyhow::bail!("Conflicting Board users");
+                }
+            }
+            tx.commit().await?;
+            return Ok(());
+        };
+        let old = person(&mut tx, uid).await?.ok_or(MISSING)?;
+        let changed = old["erpId"] != erp
+            || fields
+                .as_object()
+                .unwrap()
+                .iter()
+                .any(|(k, v)| old[k] != *v);
+        let banned = fields["ban"].as_bool().unwrap_or(was_banned);
+        if changed {
+            sqlx::query(r#"UPDATE users SET erp_id=$2,service_number=coalesce($3,service_number),initial=coalesce($4,initial),login=coalesce($5,login),
+            image=coalesce($6,image),role=coalesce($7,role),ban=$8,"updatedAt"=now() WHERE id=$1"#)
+            .bind(uid).bind(&erp).bind(fields["serviceNumber"].as_str()).bind(fields["initial"].as_str()).bind(fields["login"].as_str())
+            .bind(fields["image"].as_str()).bind(fields["role"].as_str()).bind(banned).execute(&mut *tx).await?;
+        }
+        if banned && (changed || kind == "delete" || kind == "ban") {
+            clear_assignments(&mut tx, uid).await?;
         }
         tx.commit().await?;
+        if changed && (kind != "create" || banned || was_banned != banned) {
+            after_commit(uid, banned).await;
+        }
         return Ok(());
-    };
-    let old = person(&mut tx, uid).await?.ok_or(MISSING)?;
-    let changed = old["erpId"] != erp
-        || fields
-            .as_object()
-            .unwrap()
-            .iter()
-            .any(|(k, v)| old[k] != *v);
-    let banned = fields["ban"].as_bool().unwrap_or(was_banned);
-    if changed {
-        sqlx::query(r#"UPDATE users SET erp_id=$2,service_number=coalesce($3,service_number),initial=coalesce($4,initial),login=coalesce($5,login),
-            image=coalesce($6,image),role=coalesce($7,role),ban=$8,"updatedAt"=now() WHERE id=$1"#)
-            .bind(uid).bind(erp).bind(fields["serviceNumber"].as_str()).bind(fields["initial"].as_str()).bind(fields["login"].as_str())
-            .bind(fields["image"].as_str()).bind(fields["role"].as_str()).bind(banned).execute(&mut *tx).await?;
     }
-    if banned && (changed || kind == "delete" || kind == "ban") {
-        clear_assignments(&mut tx, uid).await?;
-    }
-    tx.commit().await?;
-    if changed && (kind != "create" || banned || was_banned != banned) {
-        rt.availability(uid, banned).await;
-    }
-    Ok(())
+    anyhow::bail!("Conflicting Board users")
 }

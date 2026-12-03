@@ -50,8 +50,18 @@ pub async fn existing(
     user: i32,
     archive: bool,
 ) -> ApiResult<(Context, Value)> {
-    let col = sqlx::query_scalar(
-        r#"SELECT column_id FROM tasks WHERE id=$1 AND ($2 OR "deletedAt" IS NULL)"#,
+    let (ctx, card, _) = existing_with_deadline(db, id, user, archive).await?;
+    Ok((ctx, card))
+}
+
+async fn existing_with_deadline(
+    db: &mut PgConnection,
+    id: i32,
+    user: i32,
+    archive: bool,
+) -> ApiResult<(Context, Value, Option<chrono::DateTime<chrono::Utc>>)> {
+    let (col, observed_due) = sqlx::query_as::<_, (i32, Option<String>)>(
+        r#"SELECT column_id, (to_jsonb(due_date)#>>'{}') FROM tasks WHERE id=$1 AND ($2 OR "deletedAt" IS NULL)"#,
     )
     .bind(id)
     .bind(archive)
@@ -78,7 +88,11 @@ pub async fn existing(
         keys.sort_unstable();
         card[ids] = json!(keys);
     }
-    Ok((ctx, card))
+    Ok((
+        ctx,
+        card,
+        observed_due.as_deref().and_then(crate::time::parse_date),
+    ))
 }
 pub async fn result(db: &mut PgConnection, id: i32, ctx: &Context) -> ApiResult<Value> {
     let mut row = tasks::cards(db, vec![id], false, false, ctx.project)
@@ -185,7 +199,7 @@ async fn create_inner(
             Event {
                 project: ctx.project,
                 task: id,
-                actor: user,
+                actor: Some(user),
                 action: "created",
                 changes: changes(&before, &state, FIELDS),
                 metadata,
@@ -194,7 +208,7 @@ async fn create_inner(
         .await?,
     ];
     if let Some(p) = parent {
-        events.push(activity::record(&mut tx,Event{project:ctx.project,task:p,actor:user,action:"updated",changes:json!([]),
+        events.push(activity::record(&mut tx,Event{project:ctx.project,task:p,actor:Some(user),action:"updated",changes:json!([]),
         metadata:json!({"eventType":"subtask_created","subtaskId":id,"subtaskTitle":state["title"],"taskNumber":num})}).await?);
     }
     let row = result(&mut tx, id, &ctx).await?;
@@ -228,16 +242,24 @@ pub async fn update(
     Json(body): Json<Value>,
 ) -> ApiResult<Json<Value>> {
     let mut tx = app.db.begin().await?;
-    let (ctx, before) = existing(&mut tx, task_id, user.id, false).await?;
+    let (ctx, before, observed_due) =
+        existing_with_deadline(&mut tx, task_id, user.id, false).await?;
     allow_edit(&body, &before, &ctx.rules, user.id)?;
     let mut state = before.clone();
     apply(&mut tx, ctx.project, &ctx.defs, &mut state, &body).await?;
+    // A concurrent deadline edit must see the same date-order check whichever writer locks first.
+    if body.get("startDate").is_some()
+        && body.get("dueDate").is_none()
+        && observed_due != before["dueDate"].as_str().and_then(crate::time::parse_date)
+    {
+        validate_date_order(&state)?;
+    }
     if state["parentTaskId"] != before["parentTaskId"] {
         crate::task_move::reparent(&mut tx, &ctx, &before, &mut state, user.id).await?;
     }
     save(&mut tx, task_id, &state, &body).await?;
     relations(&mut tx, task_id, &state, &body).await?;
-    let delta = changes(&before, &state, FIELDS);
+    let delta = update_changes(&before, &state);
     let mut events = vec![];
     if delta.as_array().is_some_and(|v| !v.is_empty()) {
         events.push(
@@ -246,7 +268,7 @@ pub async fn update(
                 Event {
                     project: ctx.project,
                     task: task_id,
-                    actor: user.id,
+                    actor: Some(user.id),
                     action: "updated",
                     changes: delta,
                     metadata: json!({"taskNumber":state["taskNumber"]}),
