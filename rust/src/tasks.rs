@@ -7,6 +7,7 @@ use axum::{
     extract::{Path, Query, State},
     http::StatusCode,
 };
+use futures_util::TryStreamExt;
 use serde::Deserialize;
 use serde_json::{Value, json};
 use sqlx::PgConnection;
@@ -61,14 +62,30 @@ pub(crate) async fn cards(
     board_archived: bool,
     project: i32,
 ) -> ApiResult<Vec<Value>> {
-    let rows = sqlx::query_scalar(include_str!("task_cards.sql"))
-        .bind(ids)
-        .bind(archived)
-        .bind(board_archived)
-        .bind(project)
-        .fetch_all(db)
-        .await?;
-    Ok(rows.into_iter().map(card_dates).collect())
+    let mut result: Vec<Value> = Vec::with_capacity(ids.len());
+    let mut rows =
+        sqlx::query_as::<_, (bool, Option<String>, Value)>(include_str!("task_cards.sql"))
+            .bind(ids)
+            .bind(archived)
+            .bind(board_archived)
+            .bind(project)
+            .fetch(db);
+    // The query returns each root immediately followed by its ordered children.
+    while let Some((root, description, card)) = rows.try_next().await? {
+        let mut card = card_dates(card);
+        card["description"] = description.into();
+        if root {
+            card["subtasks"] = Value::Array(Vec::new());
+            result.push(card);
+        } else {
+            let parent = result.last_mut().expect("a child follows its root card");
+            parent["subtasks"]
+                .as_array_mut()
+                .expect("root subtask list")
+                .push(card);
+        }
+    }
+    Ok(result)
 }
 
 pub async fn task(

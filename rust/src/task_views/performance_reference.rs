@@ -33,6 +33,45 @@ fn assignment_loops(plan: &Value) -> u64 {
         .fold(own, u64::max)
 }
 const SETUP: &str = include_str!("../../tests/reference/gantt.sql");
+db_case!(large_descriptions_are_read_once_per_board, SETUP, |db| {
+    let mut tx = db.begin().await?;
+    sqlx::raw_sql(r#"
+        SET LOCAL work_mem='1MB';
+        INSERT INTO tasks(title,description,task_number,column_id,created_by_id,"order","createdAt","updatedAt")
+        SELECT 'Large '||n,repeat(md5(n::text),2048),100+n,1,1,n,now(),now()
+        FROM generate_series(1,128)n;
+        UPDATE tasks SET parent_task_id=1,description=NULL WHERE id=2;
+    "#).execute(&mut *tx).await?;
+    let ids: Vec<i32> = sqlx::query_scalar("SELECT id FROM tasks ORDER BY id DESC")
+        .fetch_all(&mut *tx)
+        .await?;
+    let sql = format!(
+        "EXPLAIN (ANALYZE, BUFFERS, TIMING OFF, FORMAT JSON) {}",
+        include_str!("../task_cards.sql")
+    );
+    let plan: Value = sqlx::query_scalar(&sql)
+        .bind(&ids)
+        .bind(false)
+        .bind(false)
+        .bind(1)
+        .fetch_one(&mut *tx)
+        .await?;
+    // One pass over the 8 MiB payload is 1024 PostgreSQL blocks.
+    // Sorting can spill, but fetching children must not reread the payload for each parent.
+    assert!(plan[0]["Plan"]["Temp Read Blocks"].as_u64().unwrap() < 4096);
+    let cards = tasks::cards(&mut tx, ids.clone(), false, false, 1).await?;
+    let returned: Vec<_> = cards
+        .iter()
+        .map(|c| c["id"].as_i64().unwrap() as i32)
+        .collect();
+    assert_eq!(returned, ids);
+    assert_eq!(cards[0]["description"].as_str().unwrap().len(), 65536);
+    let child = &cards.last().unwrap()["subtasks"][0];
+    assert_eq!(child["id"], 2);
+    assert_eq!(child.get("description"), Some(&Value::Null));
+    assert!(child.get("subtasks").is_none());
+});
+
 db_case!(large_project_query_and_payload_limits, SETUP, |db| {
     sqlx::raw_sql(r#"
  INSERT INTO projects(title,prefix,created_by_id,"createdAt","updatedAt") VALUES('Large Gantt QA','GANTTLOAD',1,now(),now());

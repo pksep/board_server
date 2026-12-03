@@ -605,6 +605,24 @@ pub(crate) async fn sync_user(db: &PgPool, external: Value, central: bool) -> Ap
         .or_else(|| external["role"]["name"].as_str())
         .filter(|v| !v.is_empty())
         .unwrap_or("-");
+    // Both identifiers are unique. An exact match therefore cannot hide a second identity.
+    let unchanged = sqlx::query(
+        "SELECT id,erp_id,login,service_number,initial,role FROM users
+         WHERE erp_id=$1 AND service_number=$2 AND login=$3 AND initial=$4
+           AND image IS NOT DISTINCT FROM $5 AND role=$6 AND ban=false",
+    )
+    .bind(&erp)
+    .bind(number)
+    .bind(&login)
+    .bind(&initial)
+    .bind(field("image"))
+    .bind(role)
+    .fetch_optional(db)
+    .await?;
+    if let Some(row) = unchanged {
+        return Ok(user_payload(&row));
+    }
+
     let mut tx = db.begin().await?;
     // Lock both unique identities before looking them up, including first login.
     for lock in [
