@@ -187,7 +187,10 @@ impl TestDb {
                 "private-local-test-key-for-comment-counters",
             )
             .env("APPLICATION_TYPE", "qa")
-            .env("ALLOWED_ORIGIN", "https://board.test")
+            .env(
+                "ALLOWED_ORIGIN",
+                "https://board.test,http://isolated.invalid",
+            )
             .env("ERP_CLIENT_OFFLINE_HOST", "https://board.test")
             .env("AUTH_SERVICE_URL", central.unwrap_or(""))
             .env("ERP_API_URL", erp.unwrap_or(""))

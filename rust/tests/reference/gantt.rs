@@ -1,5 +1,6 @@
 //! src/modules/tasks/tests/tasks-gantt.integration.spec.ts (b03509c)
 use super::*;
+mod personal;
 
 const SETUP: &str = include_str!("gantt.sql");
 const GANTT: &str = "/projects/1/gantt";

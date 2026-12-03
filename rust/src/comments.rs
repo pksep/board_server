@@ -1,5 +1,5 @@
 use crate::{
-    auth::Session,
+    auth::{Auth, Session, encode_cookie_component},
     http::{ApiError, ApiResult, App, Db, User},
 };
 use axum::{
@@ -35,77 +35,107 @@ pub async fn read(
     mark: bool,
     only: bool,
 ) -> ApiResult<Value> {
-    let token = session
-        .access_token
-        .as_deref()
-        .ok_or(ApiError(StatusCode::UNAUTHORIZED, "Требуется сессия ERP"))?;
-    let api = app
-        .auth
-        .erp
-        .as_deref()
-        .ok_or(UNAVAILABLE)?
-        .trim_end_matches('/');
-    let key = std::env::var("COMMENTS_COUNTERS_KEY")
-        .ok()
-        .filter(|s| s.len() >= 32)
-        .ok_or(UNAVAILABLE)?;
-    let prefix = if api.ends_with("/api") { "" } else { "/api" };
-    let mut tasks = vec![];
-    let (mut total, mut unread) = (0i64, 0i64);
-    for batch in ids.chunks(500) {
-        let mut body = json!({"entityType":"tasks","entityIds":batch,"markRead":mark});
-        if only {
-            body["totalsOnly"] = true.into()
-        }
-        let mut req = app
-            .auth
-            .client
-            .post(format!("{api}{prefix}/comments/counters"))
-            .header("X-Comments-Counters-Key", &key)
-            .header("compress", "no-compress")
-            .json(&body)
-            .timeout(Duration::from_secs(15));
-        if headers.contains_key(header::AUTHORIZATION) {
-            req = req.bearer_auth(token)
-        } else {
-            let encoded =
-                percent_encoding::utf8_percent_encode(token, percent_encoding::NON_ALPHANUMERIC);
-            req = req.header(header::COOKIE, format!("access_token={encoded}"));
-        }
-        for name in [header::ORIGIN, header::REFERER] {
-            if let Some(v) = headers.get(&name) {
-                req = req.header(name, v)
-            }
-        }
-        let values = req
-            .send()
-            .await
-            .map_err(|_| UNAVAILABLE)?
-            .error_for_status()
-            .map_err(|_| UNAVAILABLE)?
-            .json::<Vec<Counter>>()
-            .await
-            .map_err(|_| UNAVAILABLE)?;
-        let mut missing: HashSet<_> = batch.iter().copied().collect();
-        for row in values {
-            if !missing.remove(&row.entity_id)
-                || row.total > 9007199254740991
-                || !(0..=row.total).contains(&row.unread)
-            {
-                return Err(UNAVAILABLE);
-            }
-            total = total.checked_add(row.total).ok_or(UNAVAILABLE)?;
-            unread = unread.checked_add(row.unread).ok_or(UNAVAILABLE)?;
-            if row.total > 0 || mark {
-                tasks.push(json!({"taskId":row.entity_id,"total":row.total,"unread":row.unread}));
-            }
-        }
-        if !missing.is_empty() {
-            return Err(UNAVAILABLE);
+    Gateway::configured(&app.auth)
+        .read(session, headers, ids, mark, only)
+        .await
+}
+
+struct Gateway<'a> {
+    auth: &'a Auth,
+    key: Option<String>,
+}
+
+impl<'a> Gateway<'a> {
+    fn configured(auth: &'a Auth) -> Self {
+        Self {
+            auth,
+            key: std::env::var("COMMENTS_COUNTERS_KEY").ok(),
         }
     }
-    Ok(json!({"tasks":tasks,"taskIds":ids,"total":total,"unread":unread}))
+
+    async fn read(
+        &self,
+        session: &Session,
+        headers: &HeaderMap,
+        ids: Vec<i32>,
+        mark: bool,
+        only: bool,
+    ) -> ApiResult<Value> {
+        let token = session
+            .access_token
+            .as_deref()
+            .ok_or(ApiError(StatusCode::UNAUTHORIZED, "Требуется сессия ERP"))?;
+        let api = self
+            .auth
+            .erp
+            .as_deref()
+            .ok_or(UNAVAILABLE)?
+            .trim_end_matches('/');
+        let key = self
+            .key
+            .as_deref()
+            .filter(|s| s.len() >= 32)
+            .ok_or(UNAVAILABLE)?;
+        let prefix = if api.ends_with("/api") { "" } else { "/api" };
+        let mut tasks = vec![];
+        let (mut total, mut unread) = (0i64, 0i64);
+        for batch in ids.chunks(500) {
+            let mut body = json!({"entityType":"tasks","entityIds":batch,"markRead":mark});
+            if only {
+                body["totalsOnly"] = true.into()
+            }
+            let mut req = self
+                .auth
+                .client
+                .post(format!("{api}{prefix}/comments/counters"))
+                .header("X-Comments-Counters-Key", key)
+                .header("compress", "no-compress")
+                .json(&body)
+                .timeout(Duration::from_secs(15));
+            if headers.contains_key(header::AUTHORIZATION) {
+                req = req.bearer_auth(token)
+            } else {
+                let encoded = encode_cookie_component(token);
+                req = req.header(header::COOKIE, format!("access_token={encoded}"));
+            }
+            for name in [header::ORIGIN, header::REFERER] {
+                if let Some(v) = headers.get(&name) {
+                    req = req.header(name, v)
+                }
+            }
+            let values = req
+                .send()
+                .await
+                .map_err(|_| UNAVAILABLE)?
+                .error_for_status()
+                .map_err(|_| UNAVAILABLE)?
+                .json::<Vec<Counter>>()
+                .await
+                .map_err(|_| UNAVAILABLE)?;
+            let mut missing: HashSet<_> = batch.iter().copied().collect();
+            for row in values {
+                if !missing.remove(&row.entity_id)
+                    || row.total > 9007199254740991
+                    || !(0..=row.total).contains(&row.unread)
+                {
+                    return Err(UNAVAILABLE);
+                }
+                total = total.checked_add(row.total).ok_or(UNAVAILABLE)?;
+                unread = unread.checked_add(row.unread).ok_or(UNAVAILABLE)?;
+                if row.total > 0 || mark {
+                    tasks.push(
+                        json!({"taskId":row.entity_id,"total":row.total,"unread":row.unread}),
+                    );
+                }
+            }
+            if !missing.is_empty() {
+                return Err(UNAVAILABLE);
+            }
+        }
+        Ok(json!({"tasks":tasks,"taskIds":ids,"total":total,"unread":unread}))
+    }
 }
+
 fn visit(items: &mut [Value], f: &mut impl FnMut(&mut Value)) {
     for item in items {
         f(item);
@@ -120,33 +150,53 @@ pub async fn attach(
     headers: &HeaderMap,
     cards: &mut [Value],
 ) -> ApiResult<()> {
-    if cards.is_empty() || !app.enrich_comments {
+    if !app.enrich_comments {
         return Ok(());
     }
-    let mut ids = vec![];
-    let mut seen = HashSet::new();
-    visit(cards, &mut |item| {
-        if let Some(id) = item["id"].as_i64().and_then(|v| i32::try_from(v).ok())
-            && seen.insert(id)
-        {
-            ids.push(id)
-        }
-    });
-    let result = read(app, user, headers, ids, false, true).await?;
-    let counts: HashMap<_, _> = result["tasks"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .map(|v| (v["taskId"].as_i64(), v["total"].clone()))
-        .collect();
-    visit(cards, &mut |item| {
-        item["commentsCount"] = counts
-            .get(&item["id"].as_i64())
-            .cloned()
-            .unwrap_or(json!(0))
-    });
-    Ok(())
+    Gateway::configured(&app.auth)
+        .attach(user, headers, cards)
+        .await
 }
+
+impl Gateway<'_> {
+    async fn attach(
+        &self,
+        user: &Session,
+        headers: &HeaderMap,
+        cards: &mut [Value],
+    ) -> ApiResult<()> {
+        if cards.is_empty() {
+            return Ok(());
+        }
+        let mut ids = vec![];
+        let mut seen = HashSet::new();
+        visit(cards, &mut |item| {
+            if let Some(id) = item["id"].as_i64().and_then(|v| i32::try_from(v).ok())
+                && seen.insert(id)
+            {
+                ids.push(id)
+            }
+        });
+        let result = self.read(user, headers, ids, false, true).await?;
+        let counts: HashMap<_, _> = result["tasks"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|v| (v["taskId"].as_i64(), v["total"].clone()))
+            .collect();
+        visit(cards, &mut |item| {
+            item["commentsCount"] = counts
+                .get(&item["id"].as_i64())
+                .cloned()
+                .unwrap_or(json!(0))
+        });
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod reference;
+
 pub async fn mark(
     State(app): Db,
     Extension(user): User,

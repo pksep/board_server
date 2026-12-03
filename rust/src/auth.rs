@@ -43,7 +43,7 @@ fn unavailable() -> ApiError {
 }
 
 // JavaScript encodeURIComponent, used by the ERP cookie transport.
-fn encode_cookie_component(value: &str) -> percent_encoding::PercentEncode<'_> {
+pub(crate) fn encode_cookie_component(value: &str) -> percent_encoding::PercentEncode<'_> {
     const RESERVED: &percent_encoding::AsciiSet = &percent_encoding::NON_ALPHANUMERIC
         .remove(b'-')
         .remove(b'_')

@@ -56,23 +56,23 @@ src/modules/auth/tests/access-token-candidates.spec.ts	5	Access token transport 
 src/modules/auth/tests/access-token-candidates.spec.ts	6	Access token transport selection rejects malformed explicit Authorization "Bearer one two" without cookie fallback	auth::candidate_reference::two_bearer_values
 src/modules/auth/tests/access-token-candidates.spec.ts	7	Access token transport selection uses parsed cookies only when no raw header is available	auth::candidate_reference::fallback_only_without_raw_cookie
 src/modules/auth/tests/access-token-candidates.spec.ts	8	Access token transport selection bounds authority calls and token size	auth::candidate_reference::bounds_token_count_and_size
-src/modules/auth/tests/account-switch.integration.spec.ts	1	Account switching with real project access and JWT lists a pre-existing ERP employee who has never signed into Board, without adding project access	pending
-src/modules/auth/tests/account-switch.integration.spec.ts	2	Account switching with real project access and JWT loads preserved projects and users after ERP confirms with HTTP 201	pending
-src/modules/auth/tests/account-switch.integration.spec.ts	3	Account switching with real project access and JWT returns only current projects for A → B → A with stale board cookies	pending
-src/modules/auth/tests/account-switch.integration.spec.ts	4	Account switching with real project access and JWT keeps the local fast path for an unchanged ERP session	pending
-src/modules/auth/tests/account-switch.integration.spec.ts	5	Account switching with real project access and JWT migrates legacy unbound board tokens using current ERP identity	pending
-src/modules/auth/tests/account-switch.integration.spec.ts	6	Account switching with real project access and JWT does not revive access after logout when only a board cookie remains	pending
-src/modules/auth/tests/account-switch.integration.spec.ts	7	Account switching with real project access and JWT does not fall back to old identity or a dev user after ERP rejects new login	pending
-src/modules/auth/tests/account-switch.integration.spec.ts	8	Account switching with real project access and JWT renews binding after ERP token refresh without changing the user	pending
-src/modules/auth/tests/account-switch.integration.spec.ts	9	Account switching with real project access and JWT cannot open the previous user’s project with a stale board cookie	pending
-src/modules/auth/tests/account-switch.integration.spec.ts	10	Account switching with real project access and JWT does not authorize a blocked ERP user	pending
-src/modules/auth/tests/account-switch.integration.spec.ts	11	Account switching with real project access and JWT links an existing legacy owner and loads projects and users without a duplicate	pending
-src/modules/auth/tests/account-switch.integration.spec.ts	12	Account switching with real project access and JWT does not claim a legacy owner using an inferred ERP number	pending
-src/modules/auth/tests/account-switch.integration.spec.ts	13	Account switching with real project access and JWT does not relink a number already owned by another ERP account	pending
-src/modules/auth/tests/account-switch.integration.spec.ts	14	Account switching with real project access and JWT does not link a blocked legacy account: LOCALBAN	pending
-src/modules/auth/tests/account-switch.integration.spec.ts	15	Account switching with real project access and JWT does not link a blocked legacy account: ERPBAN	pending
-src/modules/auth/tests/account-switch.integration.spec.ts	16	Account switching with real project access and JWT loads concurrent projects and users requests with one legacy identity	pending
-src/modules/auth/tests/account-switch.integration.spec.ts	17	Account switching with real project access and JWT cannot race two different ERP identities into the same legacy owner	pending
+src/modules/auth/tests/account-switch.integration.spec.ts	1	Account switching with real project access and JWT lists a pre-existing ERP employee who has never signed into Board, without adding project access	reference::accounts::backfill_employee_without_grant
+src/modules/auth/tests/account-switch.integration.spec.ts	2	Account switching with real project access and JWT loads preserved projects and users after ERP confirms with HTTP 201	reference::accounts::preserved_projects_on_201
+src/modules/auth/tests/account-switch.integration.spec.ts	3	Account switching with real project access and JWT returns only current projects for A → B → A with stale board cookies	reference::accounts::switch_a_b_a
+src/modules/auth/tests/account-switch.integration.spec.ts	4	Account switching with real project access and JWT keeps the local fast path for an unchanged ERP session	reference::accounts::unchanged_session_fast_path
+src/modules/auth/tests/account-switch.integration.spec.ts	5	Account switching with real project access and JWT migrates legacy unbound board tokens using current ERP identity	reference::accounts::unbound_board_cookie_migrates
+src/modules/auth/tests/account-switch.integration.spec.ts	6	Account switching with real project access and JWT does not revive access after logout when only a board cookie remains	reference::accounts::logout_leaves_no_access
+src/modules/auth/tests/account-switch.integration.spec.ts	7	Account switching with real project access and JWT does not fall back to old identity or a dev user after ERP rejects new login	reference::accounts::rejected_login_no_fallback
+src/modules/auth/tests/account-switch.integration.spec.ts	8	Account switching with real project access and JWT renews binding after ERP token refresh without changing the user	reference::accounts::refreshed_token_same_user
+src/modules/auth/tests/account-switch.integration.spec.ts	9	Account switching with real project access and JWT cannot open the previous user’s project with a stale board cookie	reference::accounts::previous_project_hidden
+src/modules/auth/tests/account-switch.integration.spec.ts	10	Account switching with real project access and JWT does not authorize a blocked ERP user	reference::accounts::blocked_central_user
+src/modules/auth/tests/account-switch.integration.spec.ts	11	Account switching with real project access and JWT links an existing legacy owner and loads projects and users without a duplicate	reference::accounts::existing_owner_linked_once
+src/modules/auth/tests/account-switch.integration.spec.ts	12	Account switching with real project access and JWT does not claim a legacy owner using an inferred ERP number	reference::accounts::inferred_number_cannot_claim_owner
+src/modules/auth/tests/account-switch.integration.spec.ts	13	Account switching with real project access and JWT does not relink a number already owned by another ERP account	reference::accounts::existing_erp_number_owned_by_another_user
+src/modules/auth/tests/account-switch.integration.spec.ts	14	Account switching with real project access and JWT does not link a blocked legacy account: LOCALBAN	reference::accounts::local_ban
+src/modules/auth/tests/account-switch.integration.spec.ts	15	Account switching with real project access and JWT does not link a blocked legacy account: ERPBAN	reference::accounts::erp_ban
+src/modules/auth/tests/account-switch.integration.spec.ts	16	Account switching with real project access and JWT loads concurrent projects and users requests with one legacy identity	reference::accounts::parallel_requests_one_identity
+src/modules/auth/tests/account-switch.integration.spec.ts	17	Account switching with real project access and JWT cannot race two different ERP identities into the same legacy owner	reference::accounts::concurrent_claims_are_exclusive
 src/modules/auth/tests/auth.service.spec.ts	1	AuthService /auth/check проверяет SEP Auth токен при включённой общей авторизации	pending
 src/modules/auth/tests/environment-cookies.integration.spec.ts	1	Board environment cookie isolation over real HTTP and RSA JWTs accepts only the dev identity after visiting prod, in either cookie order	pending
 src/modules/auth/tests/environment-cookies.integration.spec.ts	2	Board environment cookie isolation over real HTTP and RSA JWTs accepts only the prod identity after visiting dev, in either cookie order	pending
@@ -210,8 +210,8 @@ src/modules/projects/tests/project-production.integration.spec.ts	3	Project prod
 src/modules/projects/tests/project-production.integration.spec.ts	4	Project production setting with isolated PostgreSQL persists task permissions and rejects references outside the project	reference::production::production_columns_and_task_permission_references
 src/modules/projects/tests/project-production.integration.spec.ts	5	Project production setting with isolated PostgreSQL persists separate board rules and rejects other boards, columns and duplicate scopes	reference::production::validate_board_scopes_and_columns
 src/modules/projects/tests/project-production.integration.spec.ts	6	Project production setting with isolated PostgreSQL validates the creator list and removes members from the project and board lists	reference::production::creator_lists_remove_departed_member
-src/modules/projects/tests/project-production.integration.spec.ts	7	Project production setting with isolated PostgreSQL validates nested task permission types, including lists of IDs	pending
-src/modules/projects/tests/project-production.integration.spec.ts	8	Project production setting with isolated PostgreSQL accepts booleans and rejects strings or objects in request contracts	pending
+src/modules/projects/tests/project-production.integration.spec.ts	7	Project production setting with isolated PostgreSQL validates nested task permission types, including lists of IDs	projects::reference::nested_permissions_identify_invalid_property
+src/modules/projects/tests/project-production.integration.spec.ts	8	Project production setting with isolated PostgreSQL accepts booleans and rejects strings or objects in request contracts	projects::reference::production_flag_accepts_only_booleans
 src/modules/projects-mcp/tests/projects-mcp-auth.guard.spec.ts	1	ProjectsMcpAuthGuard разрешает локальный MCP ключ только с настроенными scopes и пользователем	pending
 src/modules/projects-mcp/tests/projects-mcp-auth.guard.spec.ts	2	ProjectsMcpAuthGuard не применяет локальный MCP ключ для удалённого запроса	pending
 src/modules/projects-mcp/tests/projects-mcp-auth.guard.spec.ts	3	ProjectsMcpAuthGuard принимает ERP token только с нужным audience и scope	pending
@@ -233,18 +233,18 @@ src/modules/projects-mcp/tests/projects-mcp-task-comments.service.spec.ts	2	Proj
 src/modules/s3/tests/s3.service.spec.ts	1	S3Service.createPresignedUpload выдаёт адреса одного бакета и сохраняет безопасное расширение файла	pending
 src/modules/s3/tests/s3.service.spec.ts	2	S3Service.createPresignedUpload определяет расширение по MIME-типу, если имя его не содержит	pending
 src/modules/s3/tests/s3.service.spec.ts	3	S3Service.createPresignedUpload подписывает локальный адрес для пользователя из offline-сети	pending
-src/modules/task-comment-counters/task-comment-counters.service.spec.ts	1	task comment counter gateway counts the whole server-selected scope in bounded batches, without sending an actor ID	pending
-src/modules/task-comment-counters/task-comment-counters.service.spec.ts	2	task comment counter gateway marks exactly one available task and preserves comments arriving during marking	pending
-src/modules/task-comment-counters/task-comment-counters.service.spec.ts	3	task comment counter gateway embeds totals into every authorized task snapshot and nested child with one batch	pending
-src/modules/task-comment-counters/task-comment-counters.service.spec.ts	4	task comment counter gateway does not query counters for an empty task page	pending
-src/modules/task-comment-counters/task-comment-counters.service.spec.ts	5	task comment counter gateway does not fill task snapshots with zero when the count service fails	pending
-src/modules/task-comment-counters/task-comment-counters.service.spec.ts	6	task comment counter gateway checks access before marking, so a forged task ID cannot clear any state	pending
-src/modules/task-comment-counters/task-comment-counters.service.spec.ts	7	task comment counter gateway does not treat an incomplete or invalid upstream response as zero: {"data": [Array]}	pending
-src/modules/task-comment-counters/task-comment-counters.service.spec.ts	8	task comment counter gateway does not treat an incomplete or invalid upstream response as zero: {"data": [Array]}	pending
-src/modules/task-comment-counters/task-comment-counters.service.spec.ts	9	task comment counter gateway does not treat an incomplete or invalid upstream response as zero: {"data": [Array]}	pending
-src/modules/task-comment-counters/task-comment-counters.service.spec.ts	10	task comment counter gateway does not treat an incomplete or invalid upstream response as zero: {"data": [Array]}	pending
-src/modules/task-comment-counters/task-comment-counters.service.spec.ts	11	task comment counter gateway does not treat an incomplete or invalid upstream response as zero: {"data": [Array]}	pending
-src/modules/task-comment-counters/task-comment-counters.service.spec.ts	12	task comment counter gateway does not terminate a user session on a gateway configuration failure	pending
+src/modules/task-comment-counters/task-comment-counters.service.spec.ts	1	task comment counter gateway counts the whole server-selected scope in bounded batches, without sending an actor ID	reference::counters::bounded_personal_batches
+src/modules/task-comment-counters/task-comment-counters.service.spec.ts	2	task comment counter gateway marks exactly one available task and preserves comments arriving during marking	reference::counters::mark_preserves_incoming_comments
+src/modules/task-comment-counters/task-comment-counters.service.spec.ts	3	task comment counter gateway embeds totals into every authorized task snapshot and nested child with one batch	comments::reference::enriches_nested_and_flat_snapshots_in_one_call
+src/modules/task-comment-counters/task-comment-counters.service.spec.ts	4	task comment counter gateway does not query counters for an empty task page	comments::reference::empty_page_makes_no_requests
+src/modules/task-comment-counters/task-comment-counters.service.spec.ts	5	task comment counter gateway does not fill task snapshots with zero when the count service fails	comments::reference::failed_service_preserves_original_snapshots
+src/modules/task-comment-counters/task-comment-counters.service.spec.ts	6	task comment counter gateway checks access before marking, so a forged task ID cannot clear any state	reference::counters::check_access_before_mark
+src/modules/task-comment-counters/task-comment-counters.service.spec.ts	7	task comment counter gateway does not treat an incomplete or invalid upstream response as zero: {"data": [Array]}	reference::counters::missing_count
+src/modules/task-comment-counters/task-comment-counters.service.spec.ts	8	task comment counter gateway does not treat an incomplete or invalid upstream response as zero: {"data": [Array]}	reference::counters::unknown_entity
+src/modules/task-comment-counters/task-comment-counters.service.spec.ts	9	task comment counter gateway does not treat an incomplete or invalid upstream response as zero: {"data": [Array]}	reference::counters::unread_above_total
+src/modules/task-comment-counters/task-comment-counters.service.spec.ts	10	task comment counter gateway does not treat an incomplete or invalid upstream response as zero: {"data": [Array]}	reference::counters::negative_total
+src/modules/task-comment-counters/task-comment-counters.service.spec.ts	11	task comment counter gateway does not treat an incomplete or invalid upstream response as zero: {"data": [Array]}	reference::counters::repeated_entity
+src/modules/task-comment-counters/task-comment-counters.service.spec.ts	12	task comment counter gateway does not terminate a user session on a gateway configuration failure	reference::counters::service_key_error_preserves_session
 src/modules/tasks/dto/update-task.dto.spec.ts	1	UpdateTaskDto parentTaskId validation accepts null for detaching a subtask	validation::reference::detach_parent
 src/modules/tasks/dto/update-task.dto.spec.ts	2	UpdateTaskDto parentTaskId validation accepts assigning a parent through the update endpoint	validation::reference::assign_parent
 src/modules/tasks/dto/update-task.dto.spec.ts	3	UpdateTaskDto parentTaskId validation rejects a non-positive parent task ID	validation::reference::reject_nonpositive_parent
@@ -417,19 +417,19 @@ src/modules/tasks/tests/tasks-gantt.integration.spec.ts	26	Gantt API with isolat
 src/modules/tasks/tests/tasks-gantt.integration.spec.ts	27	Gantt API with isolated PostgreSQL validates the common filter contract: {"assigneeIds": "-1"}	reference::gantt::negative_gantt_assignee
 src/modules/tasks/tests/tasks-gantt.integration.spec.ts	28	Gantt API with isolated PostgreSQL validates the common filter contract: {"assigneeIds": "1,wrong"}	reference::gantt::invalid_gantt_assignee_in_list
 src/modules/tasks/tests/tasks-gantt.integration.spec.ts	29	Gantt API with isolated PostgreSQL validates the common filter contract: {"summaryOnly": "maybe"}	reference::gantt::invalid_gantt_summary
-src/modules/tasks/tests/tasks-gantt.integration.spec.ts	30	Gantt API with isolated PostgreSQL returns subtask progress in the created list independently of child ownership and filters	pending
-src/modules/tasks/tests/tasks-gantt.integration.spec.ts	31	Gantt API with isolated PostgreSQL returns subtask progress in the assigned list independently of child ownership and filters	pending
-src/modules/tasks/tests/tasks-gantt.integration.spec.ts	32	Gantt API with isolated PostgreSQL personal lists separate creator and assignee, include subtasks/undated/completed tasks and omit bodies/files	pending
-src/modules/tasks/tests/tasks-gantt.integration.spec.ts	33	Gantt API with isolated PostgreSQL personal rows return totals and all active direct subtask counters before filtering and pagination	pending
-src/modules/tasks/tests/tasks-gantt.integration.spec.ts	34	Gantt API with isolated PostgreSQL filters personal lists by in_progress before pagination and returns the column status	pending
-src/modules/tasks/tests/tasks-gantt.integration.spec.ts	35	Gantt API with isolated PostgreSQL filters personal lists by archived before pagination and returns the column status	pending
-src/modules/tasks/tests/tasks-gantt.integration.spec.ts	36	Gantt API with isolated PostgreSQL maps legacy review filters and deduplicates them with the unified completion status	pending
-src/modules/tasks/tests/tasks-gantt.integration.spec.ts	37	Gantt API with isolated PostgreSQL combines selected personal task statuses before paginating	pending
-src/modules/tasks/tests/tasks-gantt.integration.spec.ts	38	Gantt API with isolated PostgreSQL filters personal tasks by column before pagination and keeps the scoped column choices	pending
-src/modules/tasks/tests/tasks-gantt.integration.spec.ts	39	Gantt API with isolated PostgreSQL matches any selected column before pagination within personal task access and other filters	pending
-src/modules/tasks/tests/tasks-gantt.integration.spec.ts	40	Gantt API with isolated PostgreSQL searches personal task titles before pagination and combines search with column filters	pending
-src/modules/tasks/tests/tasks-gantt.integration.spec.ts	41	Gantt API with isolated PostgreSQL personal task pages sort globally before pagination, with deterministic ties and null dates last	pending
-src/modules/tasks/tests/tasks-gantt.integration.spec.ts	42	Gantt API with isolated PostgreSQL personal lists keep project access checks even for a creator/assignee and reject revoked/archived locations	pending
+src/modules/tasks/tests/tasks-gantt.integration.spec.ts	30	Gantt API with isolated PostgreSQL returns subtask progress in the created list independently of child ownership and filters	reference::gantt::personal::created_progress
+src/modules/tasks/tests/tasks-gantt.integration.spec.ts	31	Gantt API with isolated PostgreSQL returns subtask progress in the assigned list independently of child ownership and filters	reference::gantt::personal::assigned_progress
+src/modules/tasks/tests/tasks-gantt.integration.spec.ts	32	Gantt API with isolated PostgreSQL personal lists separate creator and assignee, include subtasks/undated/completed tasks and omit bodies/files	reference::gantt::personal::personal_scopes_and_light_rows
+src/modules/tasks/tests/tasks-gantt.integration.spec.ts	33	Gantt API with isolated PostgreSQL personal rows return totals and all active direct subtask counters before filtering and pagination	reference::gantt::personal::direct_counters_before_pagination
+src/modules/tasks/tests/tasks-gantt.integration.spec.ts	34	Gantt API with isolated PostgreSQL filters personal lists by in_progress before pagination and returns the column status	reference::gantt::personal::filter_progress
+src/modules/tasks/tests/tasks-gantt.integration.spec.ts	35	Gantt API with isolated PostgreSQL filters personal lists by archived before pagination and returns the column status	reference::gantt::personal::filter_archive
+src/modules/tasks/tests/tasks-gantt.integration.spec.ts	36	Gantt API with isolated PostgreSQL maps legacy review filters and deduplicates them with the unified completion status	reference::gantt::personal::legacy_review_status
+src/modules/tasks/tests/tasks-gantt.integration.spec.ts	37	Gantt API with isolated PostgreSQL combines selected personal task statuses before paginating	reference::gantt::personal::combined_statuses
+src/modules/tasks/tests/tasks-gantt.integration.spec.ts	38	Gantt API with isolated PostgreSQL filters personal tasks by column before pagination and keeps the scoped column choices	reference::gantt::personal::column_choices
+src/modules/tasks/tests/tasks-gantt.integration.spec.ts	39	Gantt API with isolated PostgreSQL matches any selected column before pagination within personal task access and other filters	reference::gantt::personal::multiple_columns
+src/modules/tasks/tests/tasks-gantt.integration.spec.ts	40	Gantt API with isolated PostgreSQL searches personal task titles before pagination and combines search with column filters	reference::gantt::personal::literal_title_search
+src/modules/tasks/tests/tasks-gantt.integration.spec.ts	41	Gantt API with isolated PostgreSQL personal task pages sort globally before pagination, with deterministic ties and null dates last	reference::gantt::personal::global_sort_and_ties
+src/modules/tasks/tests/tasks-gantt.integration.spec.ts	42	Gantt API with isolated PostgreSQL personal lists keep project access checks even for a creator/assignee and reject revoked/archived locations	reference::gantt::personal::personal_access_after_archive
 src/modules/tasks/tests/tasks-gantt.integration.spec.ts	43	Gantt API with isolated PostgreSQL validates personal list parameters: {"scope": "wrong"}	reference::gantt::invalid_personal_scope
 src/modules/tasks/tests/tasks-gantt.integration.spec.ts	44	Gantt API with isolated PostgreSQL validates personal list parameters: {"limit": "101"}	reference::gantt::personal_limit_exceeds_100
 src/modules/tasks/tests/tasks-gantt.integration.spec.ts	45	Gantt API with isolated PostgreSQL validates personal list parameters: {"limit": "0"}	reference::gantt::zero_personal_limit
@@ -439,7 +439,7 @@ src/modules/tasks/tests/tasks-gantt.integration.spec.ts	48	Gantt API with isolat
 src/modules/tasks/tests/tasks-gantt.integration.spec.ts	49	Gantt API with isolated PostgreSQL validates personal list parameters: {"columnIds": "1,invalid"}	reference::gantt::invalid_second_personal_column
 src/modules/tasks/tests/tasks-gantt.integration.spec.ts	50	Gantt API with isolated PostgreSQL validates personal list parameters: {"columnIds": "1,-2"}	reference::gantt::negative_personal_column
 src/modules/tasks/tests/tasks-gantt.integration.spec.ts	51	Gantt API with isolated PostgreSQL validates personal list parameters: {"columnIds": "2147483648"}	reference::gantt::personal_column_overflow
-src/modules/tasks/tests/tasks-gantt.integration.spec.ts	52	Gantt API with isolated PostgreSQL personal lists require authentication and do not accept an impersonated user ID	pending
+src/modules/tasks/tests/tasks-gantt.integration.spec.ts	52	Gantt API with isolated PostgreSQL personal lists require authentication and do not accept an impersonated user ID	reference::gantt::personal::authenticated_actor_controls_scope
 src/modules/tasks/tests/tasks-gantt.integration.spec.ts	53	Gantt API with isolated PostgreSQL loads a filtered 6000-task/600-user/20-board fixture with bounded queries and a reduced payload	pending
 src/modules/tasks/tests/tasks-history.service.spec.ts	1	TasksService.getHistory проверяет доступ к проекту и читает только его историю задачи	pending
 src/modules/tasks/tests/tasks-move.service.spec.ts	1	TasksService.move атомарно переносит и перенумеровывает родителя с подзадачами	pending
@@ -448,20 +448,20 @@ src/modules/tasks/tests/tasks-move.service.spec.ts	3	TasksService.move пере�
 src/modules/tasks/tests/tasks-move.service.spec.ts	4	TasksService.move не позволяет перенести подзадачу на другую доску	pending
 src/modules/tasks/tests/tasks-order-batch.spec.ts	1	TasksService order persistence batches changed normal rows, leaves unchanged rows and preserves legacy hooks	pending
 src/modules/tasks/tests/tasks-order-batch.spec.ts	2	TasksService order persistence does not write an already normalized column	pending
-src/modules/tasks/tests/tasks-pagination.service.spec.ts	1	TasksService paginated column loading отбирает задачи любого выбранного создателя до пагинации	pending
-src/modules/tasks/tests/tasks-pagination.service.spec.ts	2	TasksService paginated column loading пересекает создателей с исполнителями, тегами и приоритетами одной задачи	pending
-src/modules/tasks/tests/tasks-pagination.service.spec.ts	3	TasksService paginated column loading учитывает создателя вложенной подзадачи в прежней группировке по корням	pending
-src/modules/tasks/tests/tasks-pagination.service.spec.ts	4	TasksService paginated column loading в плоском режиме использует создателя самой подзадачи, а не родителя	pending
-src/modules/tasks/tests/tasks-pagination.service.spec.ts	5	TasksService paginated column loading не объединяет создателя родителя с исполнителем другой подзадачи	pending
-src/modules/tasks/tests/tasks-pagination.service.spec.ts	6	TasksService paginated column loading возвращает только запрошенную порцию и общее количество	pending
-src/modules/tasks/tests/tasks-pagination.service.spec.ts	7	TasksService paginated column loading включает корневую задачу, если поиск совпал с её подзадачей	pending
-src/modules/tasks/tests/tasks-pagination.service.spec.ts	8	TasksService paginated column loading применяет исполнителей, теги и приоритет до пагинации	pending
-src/modules/tasks/tests/tasks-pagination.service.spec.ts	9	TasksService paginated column loading возвращает корневую карточку при совпадении вложенной подзадачи	pending
-src/modules/tasks/tests/tasks-pagination.service.spec.ts	10	TasksService paginated column loading учитывает вложенную подзадачу после переноса в другую колонку	pending
-src/modules/tasks/tests/tasks-pagination.service.spec.ts	11	TasksService paginated column loading пагинирует подзадачи в их колонке независимо от наличия загруженного родителя	pending
-src/modules/tasks/tests/tasks-pagination.service.spec.ts	12	TasksService paginated column loading в плоском режиме пересекает поиск и фильтры на самой подзадаче	pending
-src/modules/tasks/tests/tasks-pagination.service.spec.ts	13	TasksService paginated column loading не включает плоский режим без явно включённого показа подзадач	pending
-src/modules/tasks/tests/tasks-pagination.service.spec.ts	14	TasksService paginated column loading не учитывает подзадачи, когда их показ выключен	pending
+src/modules/tasks/tests/tasks-pagination.service.spec.ts	1	TasksService paginated column loading отбирает задачи любого выбранного создателя до пагинации	reference::pagination::any_creator
+src/modules/tasks/tests/tasks-pagination.service.spec.ts	2	TasksService paginated column loading пересекает создателей с исполнителями, тегами и приоритетами одной задачи	reference::pagination::combined_creator_and_attributes
+src/modules/tasks/tests/tasks-pagination.service.spec.ts	3	TasksService paginated column loading учитывает создателя вложенной подзадачи в прежней группировке по корням	reference::pagination::nested_creator_groups_under_root
+src/modules/tasks/tests/tasks-pagination.service.spec.ts	4	TasksService paginated column loading в плоском режиме использует создателя самой подзадачи, а не родителя	reference::pagination::flat_child_uses_own_creator
+src/modules/tasks/tests/tasks-pagination.service.spec.ts	5	TasksService paginated column loading не объединяет создателя родителя с исполнителем другой подзадачи	reference::pagination::parent_creator_and_child_assignee_are_separate
+src/modules/tasks/tests/tasks-pagination.service.spec.ts	6	TasksService paginated column loading возвращает только запрошенную порцию и общее количество	reference::pagination::only_requested_portion
+src/modules/tasks/tests/tasks-pagination.service.spec.ts	7	TasksService paginated column loading включает корневую задачу, если поиск совпал с её подзадачей	reference::pagination::child_title_selects_root
+src/modules/tasks/tests/tasks-pagination.service.spec.ts	8	TasksService paginated column loading применяет исполнителей, теги и приоритет до пагинации	reference::pagination::assignee_tag_priority_intersect
+src/modules/tasks/tests/tasks-pagination.service.spec.ts	9	TasksService paginated column loading возвращает корневую карточку при совпадении вложенной подзадачи	reference::pagination::deep_match_returns_root
+src/modules/tasks/tests/tasks-pagination.service.spec.ts	10	TasksService paginated column loading учитывает вложенную подзадачу после переноса в другую колонку	reference::pagination::moved_descendant_returns_root
+src/modules/tasks/tests/tasks-pagination.service.spec.ts	11	TasksService paginated column loading пагинирует подзадачи в их колонке независимо от наличия загруженного родителя	reference::pagination::flat_page_without_parent
+src/modules/tasks/tests/tasks-pagination.service.spec.ts	12	TasksService paginated column loading в плоском режиме пересекает поиск и фильтры на самой подзадаче	reference::pagination::flat_search_and_filters
+src/modules/tasks/tests/tasks-pagination.service.spec.ts	13	TasksService paginated column loading не включает плоский режим без явно включённого показа подзадач	reference::pagination::flat_requires_subtasks
+src/modules/tasks/tests/tasks-pagination.service.spec.ts	14	TasksService paginated column loading не учитывает подзадачи, когда их показ выключен	reference::pagination::hidden_children_do_not_match
 src/modules/tasks/tests/tasks-parent-change.service.spec.ts	1	TasksService.update parent task прикрепляет листовую корневую задачу к задаче той же доски	pending
 src/modules/tasks/tests/tasks-parent-change.service.spec.ts	2	TasksService.update parent task запрещает менять родителя задачи с подзадачами	pending
 src/modules/tasks/tests/tasks-parent-change.service.spec.ts	3	TasksService.update parent task запрещает прикреплять задачу к другой доске	pending
@@ -554,7 +554,7 @@ src/modules/ws/tests/ws.gateway.spec.ts	14	WsGateway connection authentication �
 src/modules/ws/tests/ws.gateway.spec.ts	15	WsGateway connection authentication не подписывает сокет на комнату до завершения проверки токена	pending
 src/modules/ws/tests/ws.gateway.spec.ts	16	WsGateway connection authentication не подписывает пользователя без доступа на общую комнату доски	pending
 src/modules/ws/tests/ws.gateway.spec.ts	17	WsGateway connection authentication подтверждает подписку только после фактического присоединения к комнате	pending
-src/utils/validation/validate-dto.spec.ts	1	validateDto проверяет внутренний вызов по тем же правилам DTO, что и HTTP	pending
-src/utils/validation/validate-dto.spec.ts	2	validateDto возвращает экземпляр DTO для корректных данных	pending
-src/utils/validation/validate-dto.spec.ts	3	validateDto сохраняет булеву настройку отображения проекта на производстве	pending
-src/utils/validation/validate-dto.spec.ts	4	validateDto не пропускает некорректные идентификаторы связанных сущностей	pending
+src/utils/validation/validate-dto.spec.ts	1	validateDto проверяет внутренний вызов по тем же правилам DTO, что и HTTP	boards::reference::internal_board_rejects_invalid_date
+src/utils/validation/validate-dto.spec.ts	2	validateDto возвращает экземпляр DTO для корректных данных	boards::reference::typed_board_preserves_valid_fields
+src/utils/validation/validate-dto.spec.ts	3	validateDto сохраняет булеву настройку отображения проекта на производстве	projects::reference::internal_project_preserves_production_visibility
+src/utils/validation/validate-dto.spec.ts	4	validateDto не пропускает некорректные идентификаторы связанных сущностей	projects::reference::internal_project_rejects_invalid_member_ids

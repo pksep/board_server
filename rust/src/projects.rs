@@ -65,17 +65,13 @@ fn definitions(v: &Value) -> ApiResult<Value> {
 fn check_scope(
     scope: &Value,
     board: Option<i32>,
-    people: &HashSet<i32>,
-    columns: &HashMap<i32, i32>,
+    valid_user: impl Fn(&i32) -> bool,
+    valid_column: impl Fn(Option<i32>, &i32) -> bool,
 ) -> ApiResult<()> {
     if !scope.is_object() {
         return Err(INVALID);
     }
-    let valid_col = |id: &i32| {
-        columns
-            .get(id)
-            .is_some_and(|b| board.is_none_or(|scope| scope == *b))
-    };
+    let valid_col = |id: &i32| valid_column(board, id);
     for role in ["assignee", "responsible", "controller", "otherMember"] {
         let rules = &scope[role];
         if rules.is_null() {
@@ -94,7 +90,7 @@ fn check_scope(
     }
     if !optional_ids(&scope["createUserIds"])?
         .iter()
-        .all(|id| people.contains(id))
+        .all(&valid_user)
     {
         return Err(INVALID);
     }
@@ -104,7 +100,7 @@ fn check_scope(
             let allowed = ids(&rule["columnIds"])?;
             if users.is_empty()
                 || allowed.is_empty()
-                || !users.iter().all(|id| people.contains(id))
+                || !users.iter().all(&valid_user)
                 || !allowed.iter().all(valid_col)
             {
                 return Err(INVALID);
@@ -145,21 +141,46 @@ async fn references(
     if permission.is_null() {
         return Ok(());
     }
-    check_scope(permission, None, people, &cols)?;
-    if let Some(scopes) = permission.get("boards").filter(|v| !v.is_null()) {
-        let mut seen = HashSet::new();
-        for scope in scopes.as_array().ok_or(INVALID)? {
-            let id = scope["boardId"]
-                .as_i64()
-                .and_then(|v| i32::try_from(v).ok())
-                .ok_or(INVALID)?;
-            if !boards.contains(&id) || !seen.insert(id) {
-                return Err(INVALID);
-            }
-            check_scope(scope, Some(id), people, &cols)?;
-        }
-    }
+    validate_permissions(
+        permission,
+        |id| people.contains(id),
+        |id| boards.contains(&id),
+        |scope, id| {
+            cols.get(id)
+                .is_some_and(|board| scope.is_none_or(|s| s == *board))
+        },
+    )?;
     Ok(())
+}
+
+fn validate_permissions(
+    permission: &Value,
+    user: impl Fn(&i32) -> bool,
+    board: impl Fn(i32) -> bool,
+    column: impl Fn(Option<i32>, &i32) -> bool,
+) -> Result<(), crate::validation::Violation> {
+    let validate = || -> ApiResult<()> {
+        check_scope(permission, None, &user, &column)?;
+        if let Some(scopes) = permission.get("boards").filter(|v| !v.is_null()) {
+            let mut seen = HashSet::new();
+            for scope in scopes.as_array().ok_or(INVALID)? {
+                let id = scope["boardId"]
+                    .as_i64()
+                    .and_then(|v| i32::try_from(v).ok())
+                    .ok_or(INVALID)?;
+                if id <= 0 || !board(id) || !seen.insert(id) {
+                    return Err(INVALID);
+                }
+                check_scope(scope, Some(id), &user, &column)?;
+            }
+        }
+        Ok(())
+    };
+    validate().map_err(|_| crate::validation::Violation {
+        field: "taskPermissions",
+        constraint: "validateNested",
+        message: INVALID.1,
+    })
 }
 
 fn restrict(scope: &mut Value, members: &HashSet<i32>) {
@@ -181,6 +202,21 @@ fn restrict(scope: &mut Value, members: &HashSet<i32>) {
     }
 }
 
+fn production_visibility(body: &Value) -> Result<Option<bool>, crate::validation::Violation> {
+    body.get("showInProduction")
+        .map(|v| {
+            v.as_bool().ok_or(crate::validation::Violation {
+                field: "showInProduction",
+                constraint: "isBoolean",
+                message: INVALID.1,
+            })
+        })
+        .transpose()
+}
+
+#[cfg(test)]
+mod reference;
+
 fn properties(body: &Value) -> ApiResult<()> {
     if !body.is_object() {
         return Err(INVALID);
@@ -195,10 +231,18 @@ fn properties(body: &Value) -> ApiResult<()> {
             return Err(INVALID);
         }
     }
-    for flag in ["showInProduction", "attributesOwnerOnly"] {
-        if body.get(flag).is_some_and(|v| !v.is_boolean()) {
-            return Err(INVALID);
-        }
+    production_visibility(body)?;
+    if let Some(members) = body.get("membersIds").filter(|v| !v.is_null()) {
+        ids(members)?;
+    }
+    if let Some(rules) = body.get("taskPermissions").filter(|v| !v.is_null()) {
+        validate_permissions(rules, |_| true, |_| true, |_, _| true)?;
+    }
+    if body
+        .get("attributesOwnerOnly")
+        .is_some_and(|v| !v.is_boolean())
+    {
+        return Err(INVALID);
     }
     Ok(())
 }

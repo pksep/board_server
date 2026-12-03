@@ -25,6 +25,28 @@ fn date(body: &Value, key: &str) -> ApiResult<Option<String>> {
     }
 }
 
+struct CreateBoardInput<'a> {
+    title: &'a str,
+    start_date: Option<&'a str>,
+    end_date: Option<&'a str>,
+}
+
+impl<'a> CreateBoardInput<'a> {
+    fn parse(body: &'a Value) -> ApiResult<Self> {
+        let title = crate::validation::title(body, true, false)?.expect("required board title");
+        date(body, "startDate")?;
+        date(body, "endDate")?;
+        Ok(Self {
+            title,
+            start_date: body["startDate"].as_str(),
+            end_date: body["endDate"].as_str(),
+        })
+    }
+}
+
+#[cfg(test)]
+mod reference;
+
 async fn members(
     db: &mut PgConnection,
     project: i32,
@@ -74,9 +96,11 @@ pub async fn create(
     Path(project): Path<i32>,
     Json(body): Json<Value>,
 ) -> ApiResult<(StatusCode, Json<Value>)> {
-    let name = crate::validation::title(&body, true, false)?;
-    let start = date(&body, "startDate")?;
-    let end = date(&body, "endDate")?;
+    let CreateBoardInput {
+        title: name,
+        start_date: start,
+        end_date: end,
+    } = CreateBoardInput::parse(&body)?;
     let mut tx = app.db.begin().await?;
     access(&mut tx, project, user.id).await?;
     // Serialize appends to this project's board order without blocking readers.

@@ -330,7 +330,7 @@ async fn create(t: &Case, body: Value, status: u16) -> Result<Value> {
 }
 reference_test!(new_board_includes_all_active_members, SETUP, |t| {
     add_member(t, 2).await?;
-    t.sql("UPDATE boards SET members_ids=ARRAY[1]").await?;
+    t.sql("UPDATE boards SET members_ids='[1]'::jsonb").await?;
     banned(t, "Archived", "board-archived-1").await?;
     let r = create(t, json!({"title":"All project","sourceBoardId":1}), 201).await?;
     let id = r["id"].as_i64().unwrap() as i32;
