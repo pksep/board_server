@@ -46,11 +46,12 @@ async fn reorder(
     db: &mut PgConnection,
     column: i32,
     task: i32,
-    requested: Option<i32>,
+    requested: Option<i64>,
 ) -> ApiResult<i32> {
     let mut siblings:Vec<(i32,i32,bool)>=sqlx::query_as(r#"SELECT id,"order",coalesce(cardinality(controller_ids),0)=0 FROM tasks WHERE id<>$1 AND column_id=$2 AND parent_task_id IS NULL AND "deletedAt" IS NULL ORDER BY "order",id FOR UPDATE"#)
         .bind(task).bind(column).fetch_all(&mut *db).await?;
-    let order = requested.unwrap_or(0).clamp(0, siblings.len() as i32);
+    // A drop on the column background sends Number.MAX_SAFE_INTEGER to append.
+    let order = requested.unwrap_or(0).clamp(0, siblings.len() as i64) as i32;
     if requested.is_some() {
         let current=sqlx::query_as(r#"SELECT id,"order",coalesce(cardinality(controller_ids),0)=0 FROM tasks WHERE id=$1 AND "deletedAt" IS NULL FOR UPDATE"#).bind(task).fetch_one(&mut *db).await?;
         siblings.insert(order as usize, current);
@@ -122,7 +123,7 @@ pub async fn reparent(
                 db,
                 dest.column,
                 task,
-                Some(row["order"].as_i64().unwrap_or(0) as i32 + 1),
+                Some(row["order"].as_i64().unwrap_or(0) + 1),
             )
             .await?,
         )
@@ -146,7 +147,7 @@ pub async fn reparent(
 #[serde(rename_all = "camelCase")]
 pub struct Target {
     column_id: i32,
-    order: i32,
+    order: i64,
 }
 
 pub async fn relocate(

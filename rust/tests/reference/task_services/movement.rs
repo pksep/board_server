@@ -103,6 +103,48 @@ reference_test!(root_move_preserves_child_status, MOVE, |t| {
 reference_test!(child_move_preserves_parent, MOVE, |t| {
     same_board(t, 2).await?;
 });
+reference_test!(
+    board_drop_clamps_the_requested_position_before_storing_it,
+    SETUP,
+    |t| {
+        t.sql(r#"INSERT INTO tasks(id,task_number,title,column_id,created_by_id,"order","createdAt","updatedAt")
+        VALUES(43,13,'Second root',10,7,3,now(),now())"#).await?;
+        const APPEND: i64 = 9_007_199_254_740_991;
+        for (task, requested, expected) in [
+            (42, APPEND, vec![42]),
+            (43, APPEND, vec![42, 43]),
+            (42, APPEND - 1, vec![43, 42]),
+            (42, 0, vec![42, 43]),
+        ] {
+            let moved = call(
+                t,
+                Method::PATCH,
+                &format!("/tasks/{task}/move"),
+                Some(&json!({"columnId":11,"order":requested})),
+                200,
+            )
+            .await?;
+            assert_eq!(moved["columnId"], 11);
+            assert_eq!(
+                moved["order"],
+                expected.iter().position(|&id| id == task).unwrap()
+            );
+            let saved: Vec<(i32, i32)> = sqlx::query_as(
+                r#"SELECT id,"order" FROM tasks WHERE column_id=11 ORDER BY "order",id"#,
+            )
+            .fetch_all(&t.db)
+            .await?;
+            assert_eq!(
+                saved,
+                expected
+                    .into_iter()
+                    .enumerate()
+                    .map(|(order, id)| (id, order as i32))
+                    .collect::<Vec<_>>()
+            );
+        }
+    }
+);
 reference_test!(cross_board_child_is_rejected, MOVE, |t| {
     let before = snapshot(t).await?;
     let s = BoardEvents::listen(t, OWNER, 20).await?;
