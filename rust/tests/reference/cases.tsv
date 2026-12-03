@@ -1,4 +1,4 @@
-# TypeScript b03509c. Each original Jest case maps to a distinct native Rust test.
+# TypeScript df47d32. Each original Jest case maps to a distinct native Rust test.
 Source file	Case	Original Jest case	Rust test
 src/modules/activity-events/tests/activity-events.service.spec.ts	1	ActivityEventsService создаёт событие в переданной транзакции	activity::reference::record_in_caller_transaction
 src/modules/activity-events/tests/activity-events.service.spec.ts	2	ActivityEventsService сохраняет обе стороны назначения в одной транзакции и уведомляет только после commit	activity::reference::assignment_sides_notify_after_commit
@@ -268,7 +268,8 @@ src/modules/tasks/tests/executor-workload-query.dto.spec.ts	2	ExecutorWorkloadQu
 src/modules/tasks/tests/executor-workload-query.dto.spec.ts	3	ExecutorWorkloadQueryDto отклоняет неявное boolean-значение фильтра проектов	workload_query::reference::implicit_boolean
 src/modules/tasks/tests/production-queue-work.provider.spec.ts	1	trusted production queue work RPC allows automatic discovery without a preselected task list	planning::provider_reference::discover_work_and_resources
 src/modules/tasks/tests/production-queue-work.provider.spec.ts	2	trusted production queue work RPC does not combine unrestricted discovery with a user permission check	planning::provider_reference::discovery_excludes_permission_requests
-src/modules/tasks/tests/production-queue-work.provider.spec.ts	3	trusted production queue work RPC preserves explicit task access checks for user commands	planning::provider_reference::explicit_task_access_error_preserved
+src/modules/tasks/tests/production-queue-work.provider.spec.ts	3	trusted production queue work RPC includes zero-minute tasks only when the executor list is requested	planning::provider_reference::includes_zero_minute_tasks_only_when_executor_list_requested
+src/modules/tasks/tests/production-queue-work.provider.spec.ts	4	trusted production queue work RPC preserves explicit task access checks for user commands	planning::provider_reference::explicit_task_access_error_preserved
 src/modules/tasks/tests/standalone-time-permission.guard.spec.ts	1	Standalone time HTTP permissions reads with time tracking view alone and does not require projects	permissions::reference::standalone::view_without_projects
 src/modules/tasks/tests/standalone-time-permission.guard.spec.ts	2	Standalone time HTTP permissions denies creating without both time permissions %p	permissions::reference::standalone::no_grants
 src/modules/tasks/tests/standalone-time-permission.guard.spec.ts	3	Standalone time HTTP permissions denies creating without both time permissions {"action": "view", "resource_code": "general.time-tracking"}	permissions::reference::standalone::view_only

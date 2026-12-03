@@ -69,6 +69,14 @@ struct Work {
     task_ids: Vec<i64>,
     actor_erp_id: Option<i64>,
     include_assigned: Option<bool>,
+    executor_list: Option<ExecutorList>,
+}
+
+#[derive(Debug, PartialEq, Deserialize)]
+#[serde(untagged)]
+enum ExecutorList {
+    Scope(String),
+    Tasks(Vec<i64>),
 }
 
 fn numeric(id: i64) -> bool {
@@ -90,7 +98,7 @@ where
     Fut: Future<Output = Result<WorkRead, sqlx::Error>>,
 {
     let invalid = json!({"error":"Некорректный запрос работ исполнителя","status":400});
-    if ["actorErpId", "includeAssigned"]
+    if ["actorErpId", "includeAssigned", "executorList"]
         .iter()
         .any(|key| body.get(key).is_some_and(Value::is_null))
     {
@@ -106,10 +114,23 @@ where
             .actor_erp_id
             .is_some_and(|id| !numeric(id) || work.include_assigned == Some(true))
         || (work.task_ids.is_empty() && work.include_assigned != Some(true))
+        || match &work.executor_list {
+            Some(ExecutorList::Scope(scope)) => {
+                scope != "all" || work.include_assigned != Some(true)
+            }
+            Some(ExecutorList::Tasks(ids)) => {
+                ids.len() > 10000 || ids.iter().any(|&id| !numeric(id))
+            }
+            None => false,
+        }
     {
         return Ok(invalid);
     }
+    let list_requested = work.executor_list.is_some();
     Ok(match reader(work).await? {
+        WorkRead::Items(items) if list_requested => {
+            json!({"items":items,"executorListIncluded":true})
+        }
         WorkRead::Items(items) => json!({"items":items}),
         WorkRead::Error(message, status) => json!({"error":message,"status":status}),
     })
@@ -174,16 +195,23 @@ async fn query_work(db: &PgPool, work: Work) -> Result<WorkRead, sqlx::Error> {
             }
         }
     }
-    let rows=sqlx::query_scalar(r#"SELECT jsonb_build_object('taskId',t.id,'title',t.title,'timeNormMinutes',t.time_norm_minutes,
+    let (all, listed): (bool, &[i64]) = match &work.executor_list {
+        Some(ExecutorList::Scope(_)) => (true, &[]),
+        Some(ExecutorList::Tasks(ids)) => (false, ids),
+        None => (false, &[]),
+    };
+    let rows=sqlx::query_scalar(r#"SELECT jsonb_build_object('taskId',t.id,'title',t.title,'timeNormMinutes',coalesce(t.time_norm_minutes,0),
         'dueDate',t.due_date,'startDate',t.start_date,'startDateRevision',t.start_date_revision) FROM tasks t
         JOIN board_columns c ON c.id=t.column_id JOIN boards b ON b.id=c.board_id JOIN projects p ON p.id=b.project_id
         JOIN users u ON u.erp_id=$1 AND u.ban=false WHERE t."deletedAt" IS NULL AND c."deletedAt" IS NULL AND b."deletedAt" IS NULL AND p."deletedAt" IS NULL
         AND EXISTS(SELECT FROM project_members WHERE project_id=p.id AND user_id=u.id)
         AND EXISTS(SELECT FROM task_assignees WHERE task_id=t.id AND user_id=u.id)
-        AND CASE WHEN p.show_in_production AND cardinality(p.production_in_progress_column_ids)>0 THEN c.id=ANY(p.production_in_progress_column_ids)
-        ELSE c.status IS NOT DISTINCT FROM 'in_progress' END
-        AND t.time_norm_minutes>0 AND ($2 OR t.id=ANY($3)) ORDER BY t.id"#)
-        .bind(work.resource_id.to_string()).bind(work.include_assigned.unwrap_or(false)).bind(&work.task_ids).fetch_all(&mut *tx).await?;
+        AND ($4 OR t.id=ANY($5::bigint[]) OR (t.time_norm_minutes>0 AND CASE
+            WHEN p.show_in_production AND cardinality(p.production_in_progress_column_ids)>0 THEN c.id=ANY(p.production_in_progress_column_ids)
+            ELSE c.status IS NOT DISTINCT FROM 'in_progress' END))
+        AND ($2 OR t.id=ANY($3)) ORDER BY t.id"#)
+        .bind(work.resource_id.to_string()).bind(work.include_assigned.unwrap_or(false)).bind(&work.task_ids)
+        .bind(all).bind(listed).fetch_all(&mut *tx).await?;
     tx.commit().await?;
     Ok(WorkRead::Items(rows.into_iter().map(dates).collect()))
 }
