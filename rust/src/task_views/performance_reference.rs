@@ -33,6 +33,24 @@ fn assignment_loops(plan: &Value) -> u64 {
         .fold(own, u64::max)
 }
 const SETUP: &str = include_str!("../../tests/reference/gantt.sql");
+db_case!(default_personal_pages_match_filtered_pages, SETUP, |db| {
+    let app = App::isolated(db, Auth::isolated(None, None, "test")).await?;
+    for scope in ["created", "assigned"] {
+        for offset in ["0", "1"] {
+            let mut filters = Filters(vec![
+                ("scope".into(), scope.into()),
+                ("limit".into(), "1".into()),
+                ("offset".into(), offset.into()),
+                ("includeColumnOptions".into(), "true".into()),
+            ]);
+            let page = personal_data(&app, 1, &filters, None, false).await?;
+            filters.0.push(("projectIds".into(), "1".into()));
+            let filtered = personal_data(&app, 1, &filters, None, false).await?;
+            assert_eq!(page, filtered, "scope={scope}, offset={offset}");
+        }
+    }
+});
+
 db_case!(large_descriptions_are_read_once_per_board, SETUP, |db| {
     let mut tx = db.begin().await?;
     sqlx::raw_sql(r#"

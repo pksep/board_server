@@ -15,6 +15,27 @@ use serde_json::{Value, json};
 
 type Params = Query<Vec<(String, String)>>;
 
+// All projections and access rules live in the same SQL. Known filter values let
+// PostgreSQL reuse a plan for the two default lists without replanning optional joins.
+macro_rules! personal_query {
+    ($($values:literal),+) => {
+        concat!(
+            "WITH input(viewer,executor,assigned,column_ids,statuses,search_term,sort_by,descending,",
+            "page_limit,page_offset,with_options,ids_only,project_ids,assignee_ids) AS NOT MATERIALIZED (VALUES (",
+            $($values),+, ")),\n", include_str!("personal.sql")
+        )
+    }
+}
+
+macro_rules! default_list {
+    ($assigned:literal) => {
+        personal_query!(
+            "$1::int,NULL::text,", $assigned,
+            ",'{}'::int[],'{}'::text[],''::text,'dueDate'::text,false,$2::bigint,$3::bigint,$4::boolean,false,'{}'::int[],'{}'::int[]"
+        )
+    }
+}
+
 pub async fn gantt(
     State(app): Db,
     Extension(user): User,
@@ -86,30 +107,55 @@ async fn personal_data(
             return Err(INVALID);
         }
     }
-    let mut result: Value = sqlx::query_scalar(include_str!("personal.sql"))
+    let assigned =
+        executor.is_some() || f.choice("scope", &["assigned", "created"], "created")? == "assigned";
+    let search = f.search()?;
+    let sort = f.choice(
+        "sortBy",
+        &["startDate", "dueDate", "productionDelay"],
+        "dueDate",
+    )?;
+    let descending = f.choice("sortDirection", &["asc", "desc"], "asc")? == "desc";
+    let options = f.flag("includeColumnOptions")? && offset == 0 && executor.is_none();
+    let projects = f.ids("projectIds", usize::MAX)?;
+    let assignees = f.ids("assigneeIds", usize::MAX)?;
+    let unfiltered = cols.is_empty()
+        && statuses.is_empty()
+        && search.is_empty()
+        && projects.is_empty()
+        && assignees.is_empty();
+    let query = if executor.is_none() && !ids_only && unfiltered && sort == "dueDate" && !descending
+    {
+        sqlx::query_scalar(if assigned {
+            default_list!("true")
+        } else {
+            default_list!("false")
+        })
         .bind(user)
-        .bind(executor.map(|e| e.to_string()))
-        .bind(
-            executor.is_some()
-                || f.choice("scope", &["assigned", "created"], "created")? == "assigned",
-        )
-        .bind(cols)
-        .bind(statuses)
-        .bind(f.search()?)
-        .bind(f.choice(
-            "sortBy",
-            &["startDate", "dueDate", "productionDelay"],
-            "dueDate",
-        )?)
-        .bind(f.choice("sortDirection", &["asc", "desc"], "asc")? == "desc")
         .bind(i64::from(limit))
         .bind(i64::from(offset))
-        .bind(f.flag("includeColumnOptions")? && offset == 0 && executor.is_none())
+        .bind(options)
+    } else {
+        sqlx::query_scalar(personal_query!(
+            "$1::int,$2::text,$3::boolean,$4::int[],$5::text[],$6::text,$7::text,$8::boolean,",
+            "$9::bigint,$10::bigint,$11::boolean,$12::boolean,$13::int[],$14::int[]"
+        ))
+        .bind(user)
+        .bind(executor.map(|e| e.to_string()))
+        .bind(assigned)
+        .bind(cols)
+        .bind(statuses)
+        .bind(search)
+        .bind(sort)
+        .bind(descending)
+        .bind(i64::from(limit))
+        .bind(i64::from(offset))
+        .bind(options)
         .bind(ids_only)
-        .bind(f.ids("projectIds", usize::MAX)?)
-        .bind(f.ids("assigneeIds", usize::MAX)?)
-        .fetch_one(&app.db)
-        .await?;
+        .bind(projects)
+        .bind(assignees)
+    };
+    let mut result: Value = query.fetch_one(&app.db).await?;
     if !ids_only {
         let items = result["items"].as_array_mut().unwrap();
         for item in items.iter_mut() {

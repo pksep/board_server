@@ -85,4 +85,40 @@ async fn failed_service_preserves_original_snapshots() {
         StatusCode::SERVICE_UNAVAILABLE
     );
     assert!(cards[0].get("commentsCount").is_none());
+    assert_eq!(f.calls.lock().unwrap().len(), 1);
+}
+
+#[tokio::test]
+async fn disconnected_counter_read_retries_but_mark_read_is_sent_once() {
+    use tokio::io::AsyncReadExt;
+    for mark in [false, true] {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        let server = tokio::spawn(async move {
+            let (mut first, _) = listener.accept().await.unwrap();
+            let mut buffer = [0; 1024];
+            assert!(first.read(&mut buffer).await.unwrap() > 0);
+            drop(first);
+            let router = Router::new().route(
+                "/",
+                post(|| async { Json(json!([{"entityId":7,"total":3,"unread":1}])) }),
+            );
+            axum::serve(listener, router).await.unwrap();
+        });
+        let request = Auth::with_test_erp(format!("http://{address}"))
+            .client
+            .post(format!("http://{address}/"))
+            .json(&json!({"entityIds":[7],"markRead":mark}));
+        let result = fetch_counters(request, mark).await;
+        server.abort();
+        if mark {
+            assert!(matches!(
+                result,
+                Err(ApiError(StatusCode::SERVICE_UNAVAILABLE, _))
+            ));
+        } else {
+            let values = result.unwrap();
+            assert_eq!((values[0].entity_id, values[0].total), (7, 3));
+        }
+    }
 }

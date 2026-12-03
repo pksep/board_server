@@ -1,23 +1,23 @@
-WITH source AS (
+source AS (
     SELECT t.id,t.parent_task_id,t.column_id,t.start_date,t.due_date,t.time_norm_minutes,t.title,p.id AS project_id,p.title AS project_title,p.prefix,
         p.task_attribute_definitions,p.task_permissions,p.attributes_owner_only,b.id AS board_id,b.title AS board_title,
         c.status::text AS status,c.title AS column_title,
         CASE WHEN p.show_in_production AND cardinality(p.production_in_progress_column_ids)>0 THEN c.id=ANY(p.production_in_progress_column_ids)
             ELSE c.status IS NOT DISTINCT FROM 'in_progress' END AS in_progress,
         rights.can_read
-    FROM tasks t JOIN board_columns c ON c.id=t.column_id AND c."deletedAt" IS NULL
+    FROM input CROSS JOIN tasks t JOIN board_columns c ON c.id=t.column_id AND c."deletedAt" IS NULL
     JOIN boards b ON b.id=c.board_id AND b."deletedAt" IS NULL JOIN projects p ON p.id=b.project_id AND p."deletedAt" IS NULL
-    CROSS JOIN LATERAL (SELECT p.created_by_id=$1 OR EXISTS (SELECT FROM project_members m WHERE m.project_id=p.id AND m.user_id=$1) AS can_read) rights
-    WHERE t."deletedAt" IS NULL AND CASE WHEN $2::text IS NOT NULL THEN EXISTS (
-        SELECT FROM task_assignees a JOIN users e ON e.id=a.user_id AND e.ban=false AND e.erp_id=$2
+    CROSS JOIN LATERAL (SELECT p.created_by_id=input.viewer OR EXISTS (SELECT FROM project_members m WHERE m.project_id=p.id AND m.user_id=input.viewer) AS can_read) rights
+    WHERE t."deletedAt" IS NULL AND CASE WHEN input.executor::text IS NOT NULL THEN EXISTS (
+        SELECT FROM task_assignees a JOIN users e ON e.id=a.user_id AND e.ban=false AND e.erp_id=input.executor
         JOIN project_members m ON m.project_id=p.id AND m.user_id=e.id WHERE a.task_id=t.id)
-        ELSE rights.can_read AND CASE WHEN $3 THEN EXISTS (SELECT FROM task_assignees a WHERE a.task_id=t.id AND a.user_id=$1)
-        ELSE t.created_by_id=$1 END END
+        ELSE rights.can_read AND CASE WHEN input.assigned THEN EXISTS (SELECT FROM task_assignees a WHERE a.task_id=t.id AND a.user_id=input.viewer)
+        ELSE t.created_by_id=input.viewer END END
 ), filtered AS (
-    SELECT *, CASE $7::text
+    SELECT source.*, CASE input.sort_by::text
         WHEN 'startDate' THEN extract(epoch FROM start_date)
         WHEN 'dueDate' THEN extract(epoch FROM due_date)
-        WHEN 'productionDelay' THEN CASE WHEN NOT $12 AND start_date IS NOT NULL AND due_date IS NOT NULL
+        WHEN 'productionDelay' THEN CASE WHEN NOT input.ids_only AND start_date IS NOT NULL AND due_date IS NOT NULL
             AND time_norm_minutes > 0 AND coalesce(status,'') NOT IN ('completed','in_review','archived') THEN (
             -- Available working minutes between start and deadline, less the task's required effort.
             SELECT round(sum(direction * (workdays * 480 + CASE WHEN weekday <= 5 THEN
@@ -31,20 +31,20 @@ WITH source AS (
             CROSS JOIN LATERAL (SELECT floor((moment::date - date '2000-01-03') / 7.0) * 5
                 + least(weekday - 1,5) - (extract(year FROM moment) - 2000) * 10 AS workdays) calendar
         ) END END AS sortdate
-    FROM source
-    WHERE (cardinality($4::int[])=0 OR column_id=ANY($4)) AND (cardinality($5::text[])=0 OR status=ANY($5))
-        AND (cardinality($13::int[])=0 OR project_id=ANY($13))
-        AND (cardinality($14::int[])=0 OR EXISTS (
-            SELECT FROM task_assignees a WHERE a.task_id=source.id AND a.user_id=ANY($14)))
-        AND strpos(lower(title),lower($6))>0
+    FROM source CROSS JOIN input
+    WHERE (cardinality(input.column_ids::int[])=0 OR column_id=ANY(input.column_ids)) AND (cardinality(input.statuses::text[])=0 OR status=ANY(input.statuses))
+        AND (cardinality(input.project_ids::int[])=0 OR project_id=ANY(input.project_ids))
+        AND (cardinality(input.assignee_ids::int[])=0 OR EXISTS (
+            SELECT FROM task_assignees a WHERE a.task_id=source.id AND a.user_id=ANY(input.assignee_ids)))
+        AND (input.search_term='' OR strpos(lower(title),lower(input.search_term))>0)
 ), page AS (
-    SELECT * FROM filtered WHERE NOT $12 ORDER BY CASE WHEN $8 THEN sortdate END DESC NULLS LAST,
-        CASE WHEN NOT $8 THEN sortdate END ASC NULLS LAST,id LIMIT $9 OFFSET $10
+    SELECT filtered.* FROM filtered CROSS JOIN input WHERE NOT input.ids_only ORDER BY CASE WHEN input.descending THEN sortdate END DESC NULLS LAST,
+        CASE WHEN NOT input.descending THEN sortdate END ASC NULLS LAST,id LIMIT (SELECT page_limit FROM input) OFFSET (SELECT page_offset FROM input)
 ), options AS (
     SELECT c.id AS column_id,c.title AS column_title,b.title AS board_title,p.id AS project_id,p.title AS project_title
-    FROM projects p JOIN boards b ON b.project_id=p.id JOIN board_columns c ON c.board_id=b.id
-    WHERE $11 AND p."deletedAt" IS NULL AND b."deletedAt" IS NULL AND c."deletedAt" IS NULL
-        AND (p.created_by_id=$1 OR EXISTS (SELECT FROM project_members m WHERE m.project_id=p.id AND m.user_id=$1))
+    FROM input CROSS JOIN projects p JOIN boards b ON b.project_id=p.id JOIN board_columns c ON c.board_id=b.id
+    WHERE input.with_options AND p."deletedAt" IS NULL AND b."deletedAt" IS NULL AND c."deletedAt" IS NULL
+        AND (p.created_by_id=input.viewer OR EXISTS (SELECT FROM project_members m WHERE m.project_id=p.id AND m.user_id=input.viewer))
 ), items AS (
     SELECT s.id,s.sortdate,jsonb_build_object('task',
         jsonb_build_object('id',t.id,'taskNumber',t.task_number,'title',t.title,'createdById',t.created_by_id,'controllerIds',t.controller_ids,
@@ -58,14 +58,14 @@ WITH source AS (
                 'createdAt',a."createdAt",'updatedAt',a."updatedAt",'projectTag',CASE WHEN tag.id IS NOT NULL THEN
                 jsonb_build_object('id',tag.id,'label',tag.label,'description',tag.description,'color',tag.color) END) ORDER BY a.id)
                 FROM task_tags a LEFT JOIN project_tags tag ON tag.id=a.project_tag_id AND tag."deletedAt" IS NULL WHERE a.task_id=t.id),'[]'))
-        || CASE WHEN $2 IS NOT NULL THEN jsonb_build_object('description',t.description,'linkedEntity',t.linked_entity,'customAttributeValues',t.custom_attribute_values) ELSE '{}' END,
+        || CASE WHEN input.executor IS NOT NULL THEN jsonb_build_object('description',t.description,'linkedEntity',t.linked_entity,'customAttributeValues',t.custom_attribute_values) ELSE '{}' END,
         'projectId',s.project_id,'projectPrefix',s.prefix,'columnStatus',s.status,'subtaskCounter',
         (SELECT jsonb_build_object('total',count(*),'completed',count(*) FILTER(WHERE c.status='completed'))
             FROM tasks child JOIN board_columns c ON c.id=child.column_id AND c."deletedAt" IS NULL
             JOIN boards b ON b.id=c.board_id AND b."deletedAt" IS NULL JOIN projects p ON p.id=b.project_id AND p."deletedAt" IS NULL
             WHERE s.parent_task_id IS NULL AND child.parent_task_id=s.id AND child."deletedAt" IS NULL
-            AND (p.created_by_id=$1 OR EXISTS(SELECT FROM project_members m WHERE m.project_id=p.id AND m.user_id=$1))))
-        || CASE WHEN $2 IS NOT NULL THEN jsonb_build_object('attributesOwnerOnly',s.attributes_owner_only,'isProductionInProgress',s.in_progress,
+            AND (p.created_by_id=input.viewer OR EXISTS(SELECT FROM project_members m WHERE m.project_id=p.id AND m.user_id=input.viewer))))
+        || CASE WHEN input.executor IS NOT NULL THEN jsonb_build_object('attributesOwnerOnly',s.attributes_owner_only,'isProductionInProgress',s.in_progress,
             'canReadTask',s.can_read,'displayContext',jsonb_build_object('projectTitle',s.project_title,'boardId',s.board_id,'boardTitle',s.board_title,
             'columnTitle',s.column_title,'taskAttributeDefinitions',s.task_attribute_definitions,'users',coalesce((
                 SELECT jsonb_agg(jsonb_build_object('id',u.id,'login',u.login,'initial',u.initial,'image',u.image) ORDER BY u.id)
@@ -80,10 +80,10 @@ WITH source AS (
             || CASE WHEN s.can_read THEN jsonb_build_object('taskPermissions',coalesce((
                 SELECT v FROM jsonb_array_elements(s.task_permissions->'boards') v WHERE v->>'boardId'=s.board_id::text LIMIT 1),s.task_permissions)) ELSE '{}' END
             ELSE '{}' END AS item
-    FROM page s JOIN tasks t ON t.id=s.id
+    FROM input CROSS JOIN page s JOIN tasks t ON t.id=s.id
 )
-SELECT CASE WHEN $12 THEN coalesce((SELECT jsonb_agg(id ORDER BY id) FROM filtered),'[]') ELSE
+SELECT CASE WHEN input.ids_only THEN coalesce((SELECT jsonb_agg(id ORDER BY id) FROM filtered),'[]') ELSE
     jsonb_build_object('total',(SELECT count(*) FROM filtered),'items',coalesce((SELECT jsonb_agg(item
-        ORDER BY CASE WHEN $8 THEN sortdate END DESC NULLS LAST,CASE WHEN NOT $8 THEN sortdate END ASC NULLS LAST,id) FROM items),'[]'))
-    || CASE WHEN $11 THEN jsonb_build_object('columnOptions',coalesce((SELECT jsonb_agg(jsonb_build_object('id',column_id,'title',column_title,
-        'boardTitle',board_title,'projectId',project_id,'projectTitle',project_title) ORDER BY project_title,board_title,column_title,column_id) FROM options),'[]')) ELSE '{}' END END
+        ORDER BY CASE WHEN input.descending THEN sortdate END DESC NULLS LAST,CASE WHEN NOT input.descending THEN sortdate END ASC NULLS LAST,id) FROM items),'[]'))
+    || CASE WHEN input.with_options THEN jsonb_build_object('columnOptions',coalesce((SELECT jsonb_agg(jsonb_build_object('id',column_id,'title',column_title,
+        'boardTitle',board_title,'projectId',project_id,'projectTitle',project_title) ORDER BY project_title,board_title,column_title,column_id) FROM options),'[]')) ELSE '{}' END END FROM input

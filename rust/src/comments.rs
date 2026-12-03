@@ -45,6 +45,38 @@ struct Gateway<'a> {
     key: Option<String>,
 }
 
+async fn fetch_counters(request: reqwest::RequestBuilder, mark: bool) -> ApiResult<Vec<Counter>> {
+    let budget = Duration::from_secs(15);
+    let started = std::time::Instant::now();
+    // A read can be repeated if the peer closes the connection before sending headers.
+    let retry = if mark { None } else { request.try_clone() };
+    let response = match request.timeout(budget).send().await {
+        Err(error) if error.is_request() && !error.is_connect() && !error.is_timeout() => {
+            match (retry, budget.checked_sub(started.elapsed())) {
+                (Some(request), Some(remaining)) if !remaining.is_zero() => {
+                    eprintln!(
+                        "Retrying interrupted comment counter read: {}",
+                        error.without_url()
+                    );
+                    request.timeout(remaining).send().await
+                }
+                _ => Err(error),
+            }
+        }
+        result => result,
+    };
+    let response = response
+        .and_then(reqwest::Response::error_for_status)
+        .map_err(|error| {
+            eprintln!("Comment counter request failed: {}", error.without_url());
+            UNAVAILABLE
+        })?;
+    response.json().await.map_err(|error| {
+        eprintln!("Invalid comment counter response: {}", error.without_url());
+        UNAVAILABLE
+    })
+}
+
 impl<'a> Gateway<'a> {
     fn configured(auth: &'a Auth) -> Self {
         Self {
@@ -90,8 +122,7 @@ impl<'a> Gateway<'a> {
                 .post(format!("{api}{prefix}/comments/counters"))
                 .header("X-Comments-Counters-Key", key)
                 .header("compress", "no-compress")
-                .json(&body)
-                .timeout(Duration::from_secs(15));
+                .json(&body);
             if headers.contains_key(header::AUTHORIZATION) {
                 req = req.bearer_auth(token)
             } else {
@@ -103,15 +134,7 @@ impl<'a> Gateway<'a> {
                     req = req.header(name, v)
                 }
             }
-            let values = req
-                .send()
-                .await
-                .map_err(|_| UNAVAILABLE)?
-                .error_for_status()
-                .map_err(|_| UNAVAILABLE)?
-                .json::<Vec<Counter>>()
-                .await
-                .map_err(|_| UNAVAILABLE)?;
+            let values = fetch_counters(req, mark).await?;
             let mut missing: HashSet<_> = batch.iter().copied().collect();
             for row in values {
                 if !missing.remove(&row.entity_id)
