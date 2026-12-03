@@ -133,7 +133,8 @@ export class TasksService {
     resourceId: number,
     taskIds: number[],
     actorErpId?: number,
-    includeAssigned = false
+    includeAssigned = false,
+    executorList?: 'all' | number[]
   ): Promise<ProductionQueueWork[]> {
     if (actorErpId) {
       const actor = await User.findOne({
@@ -171,16 +172,18 @@ export class TasksService {
       });
     }
     return this.sequelize.query<ProductionQueueWork>(
-      `SELECT task.id AS "taskId", task.title, task.time_norm_minutes AS "timeNormMinutes",
+      `SELECT task.id AS "taskId", task.title, COALESCE(task.time_norm_minutes, 0) AS "timeNormMinutes",
          task.due_date AS "dueDate", task.start_date AS "startDate",
          task.start_date_revision AS "startDateRevision"
        ${this.personalTaskSource({ scope: 'assigned' }, true)}
-       AND ${this.productionInProgress()}
+       AND (${this.productionInProgress()} AND task.time_norm_minutes > 0
+         ${executorList === 'all' ? 'OR TRUE' : executorList?.length ? 'OR task.id IN (:executorList)' : ''})
        ${includeAssigned ? '' : 'AND task.id IN (:taskIds)'}
-       AND task.time_norm_minutes > 0 ORDER BY task.id`,
+       ORDER BY task.id`,
       {
         replacements: {
           taskIds,
+          executorList: Array.isArray(executorList) ? executorList : [],
           executorErpIds: [String(resourceId)]
         },
         type: QueryTypes.SELECT
