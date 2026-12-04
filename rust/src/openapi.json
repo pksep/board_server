@@ -1,0 +1,3594 @@
+{
+  "openapi": "3.0.0",
+  "paths": {
+    "/api/activity/task-feed": {
+      "get": {
+        "operationId": "TaskActivityController_getFeed",
+        "parameters": [
+          {
+            "name": "limit",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "minimum": 1,
+              "maximum": 100,
+              "default": 50,
+              "example": 50,
+              "type": "number"
+            }
+          },
+          {
+            "name": "beforeId",
+            "required": false,
+            "in": "query",
+            "description": "ID последней записи предыдущей страницы",
+            "schema": {
+              "example": 120,
+              "type": "number"
+            }
+          },
+          {
+            "name": "scope",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "default": "mine",
+              "enum": [
+                "mine",
+                "all",
+                "notifications"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "name": "afterId",
+            "required": false,
+            "in": "query",
+            "description": "Получить новые события после этого ID",
+            "schema": {
+              "type": "number"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        }
+      }
+    },
+    "/api/activity/task-feed/counts": {
+      "get": {
+        "operationId": "TaskActivityController_getCounts",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        }
+      }
+    },
+    "/api/activity/task-feed/read": {
+      "patch": {
+        "operationId": "TaskActivityController_markRead",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReadTaskActivityDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        }
+      }
+    },
+    "/api/auth/check": {
+      "post": {
+        "operationId": "AuthController_check",
+        "summary": "Проверить токен",
+        "parameters": [],
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Авторизация"
+        ]
+      }
+    },
+    "/api/projects/{projectId}/boards": {
+      "get": {
+        "operationId": "BoardsController_getByProject",
+        "summary": "Доски проекта",
+        "parameters": [
+          {
+            "name": "projectId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "number"
+            }
+          },
+          {
+            "name": "archive",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "default": "active",
+              "enum": [
+                "active",
+                "archived"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "name": "includeColumnTitles",
+            "required": false,
+            "in": "query",
+            "description": "Включить названия колонок для выбора в настройках проекта",
+            "schema": {
+              "enum": [
+                "true",
+                "false"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "required": false,
+            "in": "query",
+            "description": "Количество досок в порции",
+            "schema": {
+              "minimum": 1,
+              "maximum": 100,
+              "example": 5,
+              "type": "number"
+            }
+          },
+          {
+            "name": "offset",
+            "required": false,
+            "in": "query",
+            "description": "Смещение от начала персонально упорядоченного списка",
+            "schema": {
+              "minimum": 0,
+              "example": 0,
+              "type": "number"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/Board"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "Доски"
+        ]
+      },
+      "post": {
+        "operationId": "BoardsController_create",
+        "summary": "Создать доску",
+        "parameters": [
+          {
+            "name": "projectId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "number"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateBoardDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Board"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "Доски"
+        ]
+      }
+    },
+    "/api/boards/{id}": {
+      "get": {
+        "operationId": "BoardsController_getById",
+        "summary": "Получить доску с колонками",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "number"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Board"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "Доски"
+        ]
+      },
+      "put": {
+        "operationId": "BoardsController_update",
+        "summary": "Обновить доску",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "number"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateBoardDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Доски"
+        ]
+      },
+      "delete": {
+        "operationId": "BoardsController_delete",
+        "summary": "Удалить доску (soft delete)",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "number"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Доски"
+        ]
+      }
+    },
+    "/api/projects/{projectId}/boards/reorder": {
+      "patch": {
+        "operationId": "BoardsController_reorder",
+        "summary": "Изменить порядок досок",
+        "parameters": [
+          {
+            "name": "projectId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "number"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReorderBoardsDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Доски"
+        ]
+      }
+    },
+    "/api/boards/{id}/restore": {
+      "post": {
+        "operationId": "BoardsController_restore",
+        "summary": "Восстановить доску вместе с задачами",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "number"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Доски"
+        ]
+      }
+    },
+    "/api/boards/{boardId}/columns": {
+      "get": {
+        "operationId": "ColumnsController_getByBoard",
+        "summary": "Колонки доски",
+        "parameters": [
+          {
+            "name": "boardId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "number"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Колонки"
+        ]
+      },
+      "post": {
+        "operationId": "ColumnsController_create",
+        "summary": "Создать колонку",
+        "parameters": [
+          {
+            "name": "boardId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "number"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateColumnDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Колонки"
+        ]
+      }
+    },
+    "/api/columns/{id}": {
+      "put": {
+        "operationId": "ColumnsController_update",
+        "summary": "Обновить колонку",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "number"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateColumnDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Колонки"
+        ]
+      },
+      "delete": {
+        "operationId": "ColumnsController_delete",
+        "summary": "Удалить колонку (soft delete)",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "number"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Колонки"
+        ]
+      }
+    },
+    "/api/boards/{boardId}/columns/reorder": {
+      "patch": {
+        "operationId": "ColumnsController_reorder",
+        "summary": "Переупорядочить колонки",
+        "parameters": [
+          {
+            "name": "boardId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "number"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReorderColumnsDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Колонки"
+        ]
+      }
+    },
+    "/api/projects": {
+      "get": {
+        "operationId": "ProjectsController_getAll",
+        "summary": "Получить все проекты",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/Project"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "Проекты"
+        ]
+      },
+      "post": {
+        "operationId": "ProjectsController_create",
+        "summary": "Создать проект",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateProjectDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Project"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "Проекты"
+        ]
+      }
+    },
+    "/api/projects/{id}": {
+      "get": {
+        "operationId": "ProjectsController_getById",
+        "summary": "Получить проект по ID",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "number"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Project"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "Проекты"
+        ]
+      },
+      "put": {
+        "operationId": "ProjectsController_update",
+        "summary": "Обновить проект",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "number"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateProjectDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Project"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "Проекты"
+        ]
+      },
+      "delete": {
+        "operationId": "ProjectsController_delete",
+        "summary": "Удалить проект (soft delete)",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "number"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Проекты"
+        ]
+      }
+    },
+    "/api/projects/check-prefix/{prefix}": {
+      "get": {
+        "operationId": "ProjectsController_checkPrefix",
+        "summary": "Проверить уникальность префикса",
+        "parameters": [
+          {
+            "name": "prefix",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Проекты"
+        ]
+      }
+    },
+    "/api/projects/reorder": {
+      "patch": {
+        "operationId": "ProjectsController_reorder",
+        "summary": "Изменить персональный порядок проектов",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReorderProjectsDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Проекты"
+        ]
+      }
+    },
+    "/api/projects/{id}/favorite": {
+      "patch": {
+        "operationId": "ProjectsController_toggleFavorite",
+        "summary": "Toggle избранное",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "number"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Проекты"
+        ]
+      }
+    },
+    "/mcp/projects": {
+      "get": {
+        "operationId": "ProjectsMcpController_handle_get",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        }
+      },
+      "post": {
+        "operationId": "ProjectsMcpController_handle_post",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        }
+      },
+      "put": {
+        "operationId": "ProjectsMcpController_handle_put",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        }
+      },
+      "delete": {
+        "operationId": "ProjectsMcpController_handle_delete",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        }
+      },
+      "patch": {
+        "operationId": "ProjectsMcpController_handle_patch",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        }
+      },
+      "options": {
+        "operationId": "ProjectsMcpController_handle_options",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        }
+      },
+      "head": {
+        "operationId": "ProjectsMcpController_handle_head",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        }
+      },
+      "search": {
+        "operationId": "ProjectsMcpController_handle_search",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        }
+      }
+    },
+    "/.well-known/oauth-protected-resource/mcp/projects": {
+      "get": {
+        "operationId": "ProjectsMcpMetadataController_getMetadata",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        }
+      }
+    },
+    "/api/s3/presign": {
+      "post": {
+        "operationId": "S3Controller_createPresignedUpload",
+        "summary": "Получить URL для прямой загрузки файла в MinIO",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreatePresignedUploadDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "S3 Хранилище"
+        ]
+      }
+    },
+    "/api/s3/upload": {
+      "post": {
+        "operationId": "S3Controller_uploadFile",
+        "summary": "Прямая загрузка файла в MinIO",
+        "parameters": [],
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "S3 Хранилище"
+        ]
+      }
+    },
+    "/api/projects/{projectId}/tags": {
+      "get": {
+        "operationId": "TagsController_getByProject",
+        "summary": "Получить все теги проекта",
+        "parameters": [
+          {
+            "name": "projectId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "number"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/ProjectTag"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "Теги проекта"
+        ]
+      },
+      "post": {
+        "operationId": "TagsController_create",
+        "summary": "Создать тег",
+        "parameters": [
+          {
+            "name": "projectId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "number"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateTagDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProjectTag"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "Теги проекта"
+        ]
+      }
+    },
+    "/api/tags/{id}": {
+      "put": {
+        "operationId": "TagsController_update",
+        "summary": "Обновить тег",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "number"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateTagDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProjectTag"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "Теги проекта"
+        ]
+      },
+      "delete": {
+        "operationId": "TagsController_delete",
+        "summary": "Удалить тег (soft delete)",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "number"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Теги проекта"
+        ]
+      }
+    },
+    "/api/tasks/personal/comment-counters": {
+      "get": {
+        "operationId": "TaskCommentCountersController_personal",
+        "summary": "Комментарии всего личного списка задач",
+        "parameters": [
+          {
+            "name": "limit",
+            "required": false,
+            "in": "query",
+            "description": "Количество корневых задач в порции",
+            "schema": {
+              "minimum": 1,
+              "maximum": 100,
+              "example": 5,
+              "type": "number"
+            }
+          },
+          {
+            "name": "offset",
+            "required": false,
+            "in": "query",
+            "description": "Смещение от начала упорядоченного списка",
+            "schema": {
+              "minimum": 0,
+              "example": 0,
+              "type": "number"
+            }
+          },
+          {
+            "name": "scope",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "default": "created",
+              "enum": [
+                "created",
+                "assigned"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "name": "columnStatus",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "enum": [
+                "queued",
+                "in_progress",
+                "completed",
+                "archived"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "name": "columnStatuses",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "enum": [
+                  "queued",
+                  "in_progress",
+                  "completed",
+                  "archived"
+                ]
+              }
+            }
+          },
+          {
+            "name": "columnId",
+            "required": false,
+            "in": "query",
+            "description": "Идентификатор колонки личных задач",
+            "schema": {
+              "type": "number"
+            }
+          },
+          {
+            "name": "columnIds",
+            "required": false,
+            "in": "query",
+            "description": "Колонки личных задач через запятую. Достаточно совпадения с одной.",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          },
+          {
+            "name": "projectIds",
+            "required": false,
+            "in": "query",
+            "description": "Проекты личных задач",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          },
+          {
+            "name": "assigneeIds",
+            "required": false,
+            "in": "query",
+            "description": "Исполнители личных задач. Достаточно одного совпадения.",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          },
+          {
+            "name": "search",
+            "required": false,
+            "in": "query",
+            "description": "Подстрока названия личной задачи",
+            "schema": {
+              "maxLength": 200,
+              "type": "string"
+            }
+          },
+          {
+            "name": "includeColumnOptions",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "enum": [
+                "true",
+                "false"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "name": "sortBy",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "default": "dueDate",
+              "enum": [
+                "dueDate",
+                "startDate",
+                "productionDelay"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "name": "sortDirection",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "default": "asc",
+              "enum": [
+                "asc",
+                "desc"
+              ],
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Комментарии задач"
+        ]
+      }
+    },
+    "/api/tasks/{id}/comments/read": {
+      "post": {
+        "operationId": "TaskCommentCountersController_markTaskRead",
+        "summary": "Отметить комментарии открытой задачи прочитанными",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "number"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Комментарии задач"
+        ]
+      }
+    },
+    "/api/tasks/time-report": {
+      "get": {
+        "operationId": "TasksController_getTimeReport",
+        "summary": "Фактическое время задач за период",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Задачи"
+        ]
+      }
+    },
+    "/api/tasks/by-executor": {
+      "get": {
+        "operationId": "TasksController_getExecutorTasks",
+        "summary": "Задачи исполнителя ERP с досок, в которых он участвует",
+        "parameters": [
+          {
+            "name": "limit",
+            "required": false,
+            "in": "query",
+            "description": "Количество корневых задач в порции",
+            "schema": {
+              "minimum": 1,
+              "maximum": 100,
+              "example": 5,
+              "type": "number"
+            }
+          },
+          {
+            "name": "offset",
+            "required": false,
+            "in": "query",
+            "description": "Смещение от начала упорядоченного списка",
+            "schema": {
+              "minimum": 0,
+              "example": 0,
+              "type": "number"
+            }
+          },
+          {
+            "name": "erpUserId",
+            "required": true,
+            "in": "query",
+            "description": "ID исполнителя в ERP",
+            "schema": {
+              "minimum": 1,
+              "type": "number"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Задачи"
+        ]
+      }
+    },
+    "/api/tasks/executor-workload": {
+      "get": {
+        "operationId": "TasksController_getExecutorWorkload",
+        "summary": "Нормы задач исполнителей ERP за календарный период",
+        "parameters": [
+          {
+            "name": "onlyProductionProjects",
+            "required": false,
+            "in": "query",
+            "description": "Учитывать только проекты, отображаемые на производстве",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "name": "erpUserIds",
+            "required": false,
+            "in": "query",
+            "description": "ERP ID исполнителей через запятую; без фильтра — все назначения за период",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          },
+          {
+            "name": "start",
+            "required": true,
+            "in": "query",
+            "description": "Начало периода включительно, ISO 8601",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "debtBefore",
+            "required": false,
+            "in": "query",
+            "description": "Начало всего выбранного периода: более ранние назначения включаются как задолженность",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "end",
+            "required": true,
+            "in": "query",
+            "description": "Конец периода исключительно, ISO с часовым поясом",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Задачи"
+        ]
+      }
+    },
+    "/api/tasks/personal": {
+      "get": {
+        "operationId": "TasksController_getPersonalTasks",
+        "summary": "Созданные мной или назначенные мне задачи",
+        "parameters": [
+          {
+            "name": "limit",
+            "required": false,
+            "in": "query",
+            "description": "Количество корневых задач в порции",
+            "schema": {
+              "minimum": 1,
+              "maximum": 100,
+              "example": 5,
+              "type": "number"
+            }
+          },
+          {
+            "name": "offset",
+            "required": false,
+            "in": "query",
+            "description": "Смещение от начала упорядоченного списка",
+            "schema": {
+              "minimum": 0,
+              "example": 0,
+              "type": "number"
+            }
+          },
+          {
+            "name": "scope",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "default": "created",
+              "enum": [
+                "created",
+                "assigned"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "name": "columnStatus",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "enum": [
+                "queued",
+                "in_progress",
+                "completed",
+                "archived"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "name": "columnStatuses",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "enum": [
+                  "queued",
+                  "in_progress",
+                  "completed",
+                  "archived"
+                ]
+              }
+            }
+          },
+          {
+            "name": "columnId",
+            "required": false,
+            "in": "query",
+            "description": "Идентификатор колонки личных задач",
+            "schema": {
+              "type": "number"
+            }
+          },
+          {
+            "name": "columnIds",
+            "required": false,
+            "in": "query",
+            "description": "Колонки личных задач через запятую. Достаточно совпадения с одной.",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          },
+          {
+            "name": "projectIds",
+            "required": false,
+            "in": "query",
+            "description": "Проекты личных задач",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          },
+          {
+            "name": "assigneeIds",
+            "required": false,
+            "in": "query",
+            "description": "Исполнители личных задач. Достаточно одного совпадения.",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          },
+          {
+            "name": "search",
+            "required": false,
+            "in": "query",
+            "description": "Подстрока названия личной задачи",
+            "schema": {
+              "maxLength": 200,
+              "type": "string"
+            }
+          },
+          {
+            "name": "includeColumnOptions",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "enum": [
+                "true",
+                "false"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "name": "sortBy",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "default": "dueDate",
+              "enum": [
+                "dueDate",
+                "startDate",
+                "productionDelay"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "name": "sortDirection",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "default": "asc",
+              "enum": [
+                "asc",
+                "desc"
+              ],
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Задачи"
+        ]
+      }
+    },
+    "/api/projects/{projectId}/gantt": {
+      "get": {
+        "operationId": "TasksController_getProjectGantt",
+        "summary": "Список задач и сроки для диаграммы Ганта проекта",
+        "parameters": [
+          {
+            "name": "projectId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "number"
+            }
+          },
+          {
+            "name": "assigneeIds",
+            "required": false,
+            "in": "query",
+            "description": "Исполнители; подходит любой выбранный участник. При выборе себя также учитываются созданные вами задачи, назначенные другим",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          },
+          {
+            "name": "summaryOnly",
+            "required": false,
+            "in": "query",
+            "description": "Вернуть только число задач для свёрнутого проекта",
+            "schema": {
+              "enum": [
+                "true",
+                "false"
+              ],
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Задачи"
+        ]
+      }
+    },
+    "/api/boards/{boardId}/tasks": {
+      "get": {
+        "operationId": "TasksController_getByBoard",
+        "summary": "Все задачи доски",
+        "parameters": [
+          {
+            "name": "boardId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "number"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Задачи"
+        ]
+      }
+    },
+    "/api/tasks/{id}": {
+      "get": {
+        "operationId": "TasksController_getById",
+        "summary": "Получить задачу по ID",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "number"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Задачи"
+        ]
+      },
+      "put": {
+        "operationId": "TasksController_update",
+        "summary": "Обновить задачу",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "number"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateTaskDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Задачи"
+        ]
+      },
+      "delete": {
+        "operationId": "TasksController_delete",
+        "summary": "Удалить задачу (soft delete)",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "number"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Задачи"
+        ]
+      }
+    },
+    "/api/tasks/{id}/history": {
+      "get": {
+        "operationId": "TasksController_getHistory",
+        "summary": "Получить историю изменений задачи",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "number"
+            }
+          },
+          {
+            "name": "limit",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "minimum": 1,
+              "maximum": 100,
+              "default": 50,
+              "example": 50,
+              "type": "number"
+            }
+          },
+          {
+            "name": "beforeId",
+            "required": false,
+            "in": "query",
+            "description": "ID последней записи предыдущей страницы",
+            "schema": {
+              "example": 120,
+              "type": "number"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Задачи"
+        ]
+      }
+    },
+    "/api/tasks/{id}/time-entries": {
+      "get": {
+        "operationId": "TasksController_getTimeEntries",
+        "summary": "Получить записи времени задачи",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "number"
+            }
+          },
+          {
+            "name": "limit",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "minimum": 1,
+              "maximum": 100,
+              "default": 50,
+              "example": 50,
+              "type": "number"
+            }
+          },
+          {
+            "name": "beforeId",
+            "required": false,
+            "in": "query",
+            "description": "ID последней записи предыдущей страницы",
+            "schema": {
+              "example": 120,
+              "type": "number"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Задачи"
+        ]
+      },
+      "post": {
+        "operationId": "TasksController_createTimeEntry",
+        "summary": "Добавить фактическое время выполнения задачи",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "number"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateTaskTimeEntryDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Задачи"
+        ]
+      }
+    },
+    "/api/columns/{columnId}/tasks": {
+      "get": {
+        "operationId": "TasksController_getByColumn",
+        "summary": "Все задачи колонки",
+        "parameters": [
+          {
+            "name": "columnId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "number"
+            }
+          },
+          {
+            "name": "archive",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "default": "active",
+              "enum": [
+                "active",
+                "archived"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "required": false,
+            "in": "query",
+            "description": "Количество корневых задач в порции",
+            "schema": {
+              "minimum": 1,
+              "maximum": 100,
+              "example": 5,
+              "type": "number"
+            }
+          },
+          {
+            "name": "offset",
+            "required": false,
+            "in": "query",
+            "description": "Смещение от начала упорядоченного списка",
+            "schema": {
+              "minimum": 0,
+              "example": 0,
+              "type": "number"
+            }
+          },
+          {
+            "name": "search",
+            "required": false,
+            "in": "query",
+            "description": "Поиск по номеру, названию и описанию задачи",
+            "schema": {
+              "maxLength": 200,
+              "example": "согласовать макет",
+              "type": "string"
+            }
+          },
+          {
+            "name": "assigneeIds",
+            "required": false,
+            "in": "query",
+            "description": "Идентификаторы исполнителей; внутри группы применяется OR",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          },
+          {
+            "name": "creatorIds",
+            "required": false,
+            "in": "query",
+            "description": "Идентификаторы создателей; внутри группы применяется OR",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          },
+          {
+            "name": "priorities",
+            "required": false,
+            "in": "query",
+            "description": "Приоритеты; внутри группы применяется OR",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          },
+          {
+            "name": "tagIds",
+            "required": false,
+            "in": "query",
+            "description": "Идентификаторы тегов; внутри группы применяется OR",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          },
+          {
+            "name": "startDateFrom",
+            "required": false,
+            "in": "query",
+            "description": "Дата начала работ: от указанного момента включительно",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "startDateTo",
+            "required": false,
+            "in": "query",
+            "description": "Дата начала работ: до указанного момента включительно",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "dueDateFrom",
+            "required": false,
+            "in": "query",
+            "description": "Требуемое время готовности: от указанного момента включительно",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "dueDateTo",
+            "required": false,
+            "in": "query",
+            "description": "Требуемое время готовности: до указанного момента включительно",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "includeSubtasks",
+            "required": false,
+            "in": "query",
+            "description": "Учитывать совпавшие подзадачи при выборе корневых карточек",
+            "schema": {
+              "example": true,
+              "type": "boolean"
+            }
+          },
+          {
+            "name": "flatSubtasks",
+            "required": false,
+            "in": "query",
+            "description": "При включённых подзадачах выдавать карточки по их собственной колонке, независимо от родителя",
+            "schema": {
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Задачи"
+        ]
+      },
+      "post": {
+        "operationId": "TasksController_create",
+        "summary": "Создать задачу в колонке",
+        "parameters": [
+          {
+            "name": "columnId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "number"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateTaskDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Задачи"
+        ]
+      }
+    },
+    "/api/tasks/{parentId}/subtasks": {
+      "post": {
+        "operationId": "TasksController_createSubtask",
+        "summary": "Создать подзадачу",
+        "parameters": [
+          {
+            "name": "parentId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "number"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateTaskDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Задачи"
+        ]
+      }
+    },
+    "/api/tasks/{id}/subtasks": {
+      "get": {
+        "operationId": "TasksController_getSubtasks",
+        "summary": "Получить подзадачи",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "number"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Задачи"
+        ]
+      }
+    },
+    "/api/tasks/{id}/move": {
+      "patch": {
+        "operationId": "TasksController_move",
+        "summary": "Переместить задачу",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "number"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MoveTaskDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Задачи"
+        ]
+      }
+    },
+    "/api/tasks/{id}/restore": {
+      "post": {
+        "operationId": "TasksController_restore",
+        "summary": "Вернуть задачу из архива",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "number"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Задачи"
+        ]
+      }
+    },
+    "/api/tasks/{id}/attachments/presign": {
+      "post": {
+        "operationId": "TasksController_generatePresignedUrl",
+        "summary": "Получить URL для прямой загрузки файла в MinIO",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "number"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateAttachmentDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Задачи"
+        ]
+      }
+    },
+    "/api/tasks/{id}/attachments/confirm": {
+      "post": {
+        "operationId": "TasksController_confirmAttachment",
+        "summary": "Подтвердить загрузку вложения",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "number"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateAttachmentDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Задачи"
+        ]
+      }
+    },
+    "/api/tasks/{taskId}/attachments/{attachmentId}": {
+      "delete": {
+        "operationId": "TasksController_deleteAttachment",
+        "summary": "Удалить вложение",
+        "parameters": [
+          {
+            "name": "taskId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "number"
+            }
+          },
+          {
+            "name": "attachmentId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "number"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Задачи"
+        ]
+      }
+    },
+    "/api/time-entries": {
+      "get": {
+        "operationId": "TimeEntriesController_getReport",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Учёт времени"
+        ]
+      },
+      "post": {
+        "operationId": "TimeEntriesController_create",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateTaskTimeEntryDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Учёт времени"
+        ]
+      }
+    },
+    "/api/users": {
+      "post": {
+        "operationId": "UsersController_createUser",
+        "summary": "Создание пользователей",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateUserDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/User"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "Пользователи"
+        ]
+      }
+    },
+    "/api/users/update": {
+      "post": {
+        "operationId": "UsersController_updateUser",
+        "summary": "Обновление пользователя",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateUserDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/User"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "Пользователи"
+        ]
+      }
+    },
+    "/api/users/tabel/unique": {
+      "post": {
+        "operationId": "UsersController_checkNameUnique",
+        "summary": "Проверяем наличие табеля",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CheckTabelUniqueDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Пользователи"
+        ]
+      }
+    },
+    "/api/users/pagination/all": {
+      "post": {
+        "operationId": "UsersController_getAllWithPagination",
+        "summary": "Получение всех пользователей",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GetUsersDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/User"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "Пользователи"
+        ]
+      }
+    },
+    "/api/users/ban": {
+      "post": {
+        "operationId": "UsersController_banUser",
+        "summary": "Бан пользоватиелей",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BanUserDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Пользователи"
+        ]
+      }
+    },
+    "/api/users/list": {
+      "get": {
+        "operationId": "UsersController_getAllList",
+        "summary": "Получение минимальные данные для всех актуальных пользователей",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/User"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "Пользователи"
+        ]
+      }
+    },
+    "/api/users/{id}": {
+      "get": {
+        "operationId": "UsersController_getUserById",
+        "summary": "Получение пользователя по ID",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "description": "Идентификатор пользователя к получению",
+            "schema": {
+              "default": 1
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Пользователи"
+        ]
+      }
+    }
+  },
+  "info": {
+    "title": "SEP Board Server",
+    "description": "",
+    "version": "0.0.2",
+    "contact": {}
+  },
+  "tags": [],
+  "servers": [],
+  "components": {
+    "securitySchemes": {
+      "cookie-auth": {
+        "type": "apiKey",
+        "in": "cookie",
+        "name": "access_token"
+      }
+    },
+    "schemas": {
+      "ReadTaskActivityDto": {
+        "type": "object",
+        "properties": {}
+      },
+      "Board": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "number",
+            "example": 1,
+            "description": "Уникальный идентификатор"
+          },
+          "projectId": {
+            "type": "number",
+            "example": 1,
+            "description": "ID проекта"
+          },
+          "title": {
+            "type": "string",
+            "example": "Спринт 1",
+            "description": "Название доски"
+          },
+          "membersIds": {
+            "nullable": true,
+            "description": "Участники доски; null у старых досок означает состав проекта",
+            "type": "array",
+            "items": {
+              "type": "number"
+            }
+          },
+          "startDate": {
+            "format": "date-time",
+            "type": "string",
+            "description": "Дата начала"
+          },
+          "endDate": {
+            "format": "date-time",
+            "type": "string",
+            "description": "Дата окончания"
+          },
+          "order": {
+            "type": "number",
+            "example": 0,
+            "description": "Порядок отображения"
+          }
+        },
+        "required": [
+          "id",
+          "projectId",
+          "title",
+          "membersIds",
+          "startDate",
+          "endDate",
+          "order"
+        ]
+      },
+      "CreateBoardDto": {
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": "string",
+            "example": "Спринт 1",
+            "description": "Название доски"
+          },
+          "startDate": {
+            "type": "string",
+            "description": "Дата начала"
+          },
+          "endDate": {
+            "type": "string",
+            "description": "Дата окончания"
+          },
+          "sourceBoardId": {
+            "type": "number",
+            "description": "ID текущей доски, из которой нужно скопировать столбцы"
+          },
+          "membersIds": {
+            "description": "ID участников проекта. Если не переданы, выбираются все действующие участники",
+            "type": "array",
+            "items": {
+              "type": "number"
+            }
+          }
+        },
+        "required": [
+          "title",
+          "startDate",
+          "endDate"
+        ]
+      },
+      "UpdateBoardDto": {
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": "string",
+            "example": "Спринт 1",
+            "description": "Название доски"
+          },
+          "startDate": {
+            "type": "string",
+            "description": "Дата начала"
+          },
+          "endDate": {
+            "type": "string",
+            "description": "Дата окончания"
+          },
+          "membersIds": {
+            "description": "ID участников проекта. Если не переданы, выбираются все действующие участники",
+            "type": "array",
+            "items": {
+              "type": "number"
+            }
+          }
+        }
+      },
+      "ReorderBoardsDto": {
+        "type": "object",
+        "properties": {
+          "ids": {
+            "example": [
+              3,
+              1,
+              2
+            ],
+            "description": "Полный список досок проекта в нужном порядке",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "ids"
+        ]
+      },
+      "CreateColumnDto": {
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": "string",
+            "example": "В работе",
+            "description": "Название колонки"
+          },
+          "color": {
+            "type": "string",
+            "example": "#548CF6",
+            "description": "CSS-цвет"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "queued",
+              "in_progress",
+              "completed",
+              "archived"
+            ],
+            "nullable": true
+          },
+          "movePermission": {
+            "type": "string",
+            "enum": [
+              "any_actions",
+              "creators_only"
+            ],
+            "default": "any_actions"
+          }
+        },
+        "required": [
+          "title",
+          "color"
+        ]
+      },
+      "UpdateColumnDto": {
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": "string",
+            "example": "В работе",
+            "description": "Название колонки"
+          },
+          "color": {
+            "type": "string",
+            "example": "#548CF6",
+            "description": "CSS-цвет"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "queued",
+              "in_progress",
+              "completed",
+              "archived"
+            ],
+            "nullable": true
+          },
+          "movePermission": {
+            "type": "string",
+            "enum": [
+              "any_actions",
+              "creators_only"
+            ],
+            "default": "any_actions"
+          }
+        }
+      },
+      "ReorderColumnsDto": {
+        "type": "object",
+        "properties": {
+          "ids": {
+            "example": [
+              3,
+              1,
+              2
+            ],
+            "description": "Массив ID колонок в новом порядке",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "ids"
+        ]
+      },
+      "Project": {
+        "type": "object",
+        "properties": {
+          "taskPermissions": {
+            "type": "object",
+            "nullable": true,
+            "description": "Дополнительные права на действия с задачами проекта"
+          },
+          "showInProduction": {
+            "type": "boolean",
+            "default": false
+          },
+          "productionInProgressColumnIds": {
+            "default": [],
+            "type": "array",
+            "items": {
+              "type": "number"
+            }
+          },
+          "attributesOwnerOnly": {
+            "type": "boolean",
+            "default": true
+          },
+          "id": {
+            "type": "number",
+            "example": 1,
+            "description": "Уникальный идентификатор"
+          },
+          "title": {
+            "type": "string",
+            "example": "Мой проект",
+            "description": "Название проекта"
+          },
+          "prefix": {
+            "type": "string",
+            "example": "PRJ",
+            "description": "Уникальный префикс проекта (мин. 3 англ. буквы)"
+          },
+          "description": {
+            "type": "string",
+            "example": "Описание проекта",
+            "description": "Описание"
+          },
+          "taskAttributeDefinitions": {
+            "description": "Пользовательские атрибуты задач проекта",
+            "type": "array",
+            "items": {
+              "type": "array"
+            }
+          },
+          "taskCounter": {
+            "type": "number",
+            "example": 0,
+            "description": "Счётчик задач для генерации taskNumber"
+          },
+          "createdById": {
+            "type": "number",
+            "example": 1,
+            "description": "ID создателя"
+          }
+        },
+        "required": [
+          "taskPermissions",
+          "showInProduction",
+          "productionInProgressColumnIds",
+          "attributesOwnerOnly",
+          "id",
+          "title",
+          "prefix",
+          "description",
+          "taskAttributeDefinitions",
+          "taskCounter",
+          "createdById"
+        ]
+      },
+      "ProjectTaskPermissionsDto": {
+        "type": "object",
+        "properties": {}
+      },
+      "ProjectTaskAttributeDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "example": "attribute-123",
+            "description": "Стабильный ID поля"
+          },
+          "name": {
+            "type": "string",
+            "example": "Стоимость",
+            "description": "Название поля"
+          },
+          "type": {
+            "type": "string",
+            "enum": [
+              "boolean",
+              "participants",
+              "date",
+              "text",
+              "number"
+            ],
+            "description": "Тип значения поля"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "type"
+        ]
+      },
+      "CreateProjectDto": {
+        "type": "object",
+        "properties": {
+          "taskPermissions": {
+            "nullable": true,
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/ProjectTaskPermissionsDto"
+              }
+            ]
+          },
+          "showInProduction": {
+            "type": "boolean",
+            "default": false,
+            "description": "Сохраняемая настройка отображения проекта на производстве"
+          },
+          "productionInProgressColumnIds": {
+            "type": "array",
+            "items": {
+              "type": "number"
+            }
+          },
+          "attributesOwnerOnly": {
+            "type": "boolean",
+            "default": true,
+            "description": "Значения атрибутов меняют только контроллеры задачи"
+          },
+          "title": {
+            "type": "string",
+            "example": "Мой проект",
+            "description": "Название проекта"
+          },
+          "prefix": {
+            "type": "string",
+            "example": "PRJ",
+            "description": "Уникальный префикс (мин. 3 англ. буквы)"
+          },
+          "description": {
+            "type": "string",
+            "example": "Описание",
+            "description": "Описание проекта"
+          },
+          "membersIds": {
+            "example": [
+              1,
+              2
+            ],
+            "description": "ID участников",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "taskAttributeDefinitions": {
+            "description": "Пользовательские атрибуты задач проекта",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ProjectTaskAttributeDto"
+            }
+          }
+        },
+        "required": [
+          "showInProduction",
+          "attributesOwnerOnly",
+          "title",
+          "prefix",
+          "description",
+          "membersIds",
+          "taskAttributeDefinitions"
+        ]
+      },
+      "ReorderProjectsDto": {
+        "type": "object",
+        "properties": {
+          "ids": {
+            "example": [
+              3,
+              1,
+              2
+            ],
+            "description": "Полный список доступных проектов в нужном порядке",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "ids"
+        ]
+      },
+      "UpdateProjectDto": {
+        "type": "object",
+        "properties": {
+          "taskPermissions": {
+            "nullable": true,
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/ProjectTaskPermissionsDto"
+              }
+            ]
+          },
+          "showInProduction": {
+            "type": "boolean",
+            "default": false,
+            "description": "Сохраняемая настройка отображения проекта на производстве"
+          },
+          "productionInProgressColumnIds": {
+            "type": "array",
+            "items": {
+              "type": "number"
+            }
+          },
+          "attributesOwnerOnly": {
+            "type": "boolean",
+            "default": true,
+            "description": "Значения атрибутов меняют только контроллеры задачи"
+          },
+          "title": {
+            "type": "string",
+            "example": "Мой проект",
+            "description": "Название проекта"
+          },
+          "description": {
+            "type": "string",
+            "example": "Описание",
+            "description": "Описание проекта"
+          },
+          "membersIds": {
+            "example": [
+              1,
+              2
+            ],
+            "description": "ID участников",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "taskAttributeDefinitions": {
+            "description": "Пользовательские атрибуты задач проекта",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ProjectTaskAttributeDto"
+            }
+          },
+          "id": {
+            "type": "number",
+            "example": 1,
+            "description": "ID проекта"
+          }
+        },
+        "required": [
+          "id"
+        ]
+      },
+      "CreatePresignedUploadDto": {
+        "type": "object",
+        "properties": {
+          "fileName": {
+            "type": "string",
+            "example": "screenshot.png",
+            "description": "Оригинальное имя файла"
+          },
+          "mimeType": {
+            "type": "string",
+            "example": "image/png",
+            "description": "MIME-тип файла"
+          },
+          "size": {
+            "type": "number",
+            "example": 102400,
+            "description": "Размер файла в байтах"
+          }
+        },
+        "required": [
+          "fileName",
+          "mimeType",
+          "size"
+        ]
+      },
+      "ProjectTag": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "number",
+            "example": 1,
+            "description": "Уникальный идентификатор"
+          },
+          "projectId": {
+            "type": "number",
+            "example": 1,
+            "description": "ID проекта"
+          },
+          "label": {
+            "type": "string",
+            "example": "Баг",
+            "description": "Название тега"
+          },
+          "color": {
+            "type": "string",
+            "example": "var(--tag-pink, #FE3A8B)",
+            "description": "CSS-цвет тега"
+          },
+          "description": {
+            "type": "string",
+            "example": "Описание тега",
+            "description": "Описание"
+          }
+        },
+        "required": [
+          "id",
+          "projectId",
+          "label",
+          "color",
+          "description"
+        ]
+      },
+      "CreateTagDto": {
+        "type": "object",
+        "properties": {
+          "label": {
+            "type": "string",
+            "example": "Баг",
+            "description": "Название тега"
+          },
+          "color": {
+            "type": "string",
+            "example": "var(--tag-pink, #FE3A8B)",
+            "description": "CSS-цвет тега"
+          },
+          "description": {
+            "type": "string",
+            "example": "Описание тега",
+            "description": "Описание"
+          }
+        },
+        "required": [
+          "label",
+          "color",
+          "description"
+        ]
+      },
+      "UpdateTagDto": {
+        "type": "object",
+        "properties": {
+          "label": {
+            "type": "string",
+            "example": "Баг",
+            "description": "Название тега"
+          },
+          "color": {
+            "type": "string",
+            "example": "var(--tag-pink, #FE3A8B)",
+            "description": "CSS-цвет тега"
+          },
+          "description": {
+            "type": "string",
+            "example": "Описание тега",
+            "description": "Описание"
+          }
+        }
+      },
+      "CreateTaskTimeEntryDto": {
+        "type": "object",
+        "properties": {
+          "userId": {
+            "type": "number",
+            "description": "Сотрудник Board, которому учитывается время"
+          },
+          "durationMinutes": {
+            "type": "number",
+            "example": 80,
+            "description": "Фактическое время выполнения в минутах"
+          },
+          "comment": {
+            "type": "string",
+            "example": "Проверил макет и исправил замечания",
+            "description": "Необязательный комментарий пользователя"
+          }
+        },
+        "required": [
+          "durationMinutes"
+        ]
+      },
+      "TaskEntityDto": {
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string",
+            "enum": [
+              "product",
+              "cbed",
+              "detal"
+            ]
+          },
+          "id": {
+            "type": "number",
+            "minimum": 1
+          },
+          "name": {
+            "type": "string",
+            "description": "Название выбранной продукции"
+          },
+          "designation": {
+            "type": "string",
+            "description": "Обозначение выбранной продукции"
+          }
+        },
+        "required": [
+          "type",
+          "id",
+          "name",
+          "designation"
+        ]
+      },
+      "CreateTaskDto": {
+        "type": "object",
+        "properties": {
+          "controllerIds": {
+            "description": "ID контроллеров, минимум один",
+            "type": "array",
+            "items": {
+              "type": "number"
+            }
+          },
+          "responsibleIds": {
+            "description": "ID ответственных",
+            "type": "array",
+            "items": {
+              "type": "number"
+            }
+          },
+          "timeNormMinutes": {
+            "type": "number",
+            "description": "Норма времени в минутах",
+            "nullable": true
+          },
+          "linkedEntity": {
+            "description": "Сущность из базы продукции",
+            "nullable": true,
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/TaskEntityDto"
+              }
+            ]
+          },
+          "title": {
+            "type": "string",
+            "example": "Исправить баг",
+            "description": "Название задачи"
+          },
+          "description": {
+            "type": "string",
+            "description": "Описание (HTML)"
+          },
+          "priority": {
+            "type": "string",
+            "enum": [
+              "",
+              "low",
+              "medium",
+              "high",
+              "urgent"
+            ]
+          },
+          "dueDate": {
+            "type": "string",
+            "description": "Требуемое время готовности"
+          },
+          "startDate": {
+            "type": "string",
+            "description": "Дата начала работ"
+          },
+          "assigneeIds": {
+            "example": [
+              1,
+              2
+            ],
+            "description": "ID исполнителей",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "tagIds": {
+            "example": [
+              1,
+              3
+            ],
+            "description": "ID тегов проекта",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "approvalStatus": {
+            "type": "string",
+            "enum": [
+              "",
+              "yes",
+              "no"
+            ],
+            "description": "Статус утверждения"
+          },
+          "customAttributeValues": {
+            "type": "object",
+            "description": "Значения пользовательских атрибутов задачи"
+          }
+        },
+        "required": [
+          "title",
+          "description",
+          "priority",
+          "dueDate",
+          "startDate",
+          "assigneeIds",
+          "tagIds",
+          "approvalStatus",
+          "customAttributeValues"
+        ]
+      },
+      "UpdateTaskDto": {
+        "type": "object",
+        "properties": {
+          "controllerIds": {
+            "description": "ID контроллеров, минимум один",
+            "type": "array",
+            "items": {
+              "type": "number"
+            }
+          },
+          "responsibleIds": {
+            "description": "ID ответственных",
+            "type": "array",
+            "items": {
+              "type": "number"
+            }
+          },
+          "timeNormMinutes": {
+            "type": "number",
+            "description": "Норма времени в минутах",
+            "nullable": true
+          },
+          "linkedEntity": {
+            "description": "Сущность из базы продукции",
+            "nullable": true,
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/TaskEntityDto"
+              }
+            ]
+          },
+          "title": {
+            "type": "string",
+            "example": "Исправить баг",
+            "description": "Название задачи"
+          },
+          "description": {
+            "type": "string",
+            "description": "Описание (HTML)"
+          },
+          "priority": {
+            "type": "string",
+            "enum": [
+              "",
+              "low",
+              "medium",
+              "high",
+              "urgent"
+            ]
+          },
+          "dueDate": {
+            "type": "string",
+            "description": "Требуемое время готовности"
+          },
+          "startDate": {
+            "type": "string",
+            "description": "Дата начала работ"
+          },
+          "assigneeIds": {
+            "example": [
+              1,
+              2
+            ],
+            "description": "ID исполнителей",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "tagIds": {
+            "example": [
+              1,
+              3
+            ],
+            "description": "ID тегов проекта",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "approvalStatus": {
+            "type": "string",
+            "enum": [
+              "",
+              "yes",
+              "no"
+            ],
+            "description": "Статус утверждения"
+          },
+          "customAttributeValues": {
+            "type": "object",
+            "description": "Значения пользовательских атрибутов задачи"
+          },
+          "customAttributeChanges": {
+            "type": "object",
+            "description": "Изменить только перечисленные атрибуты, сохранив остальные. null очищает значение."
+          },
+          "parentTaskId": {
+            "type": "number",
+            "example": 42,
+            "nullable": true,
+            "description": "ID новой родительской задачи или null для открепления в корень доски"
+          }
+        }
+      },
+      "MoveTaskDto": {
+        "type": "object",
+        "properties": {
+          "columnId": {
+            "type": "number",
+            "example": 2,
+            "description": "ID целевой колонки"
+          },
+          "order": {
+            "type": "number",
+            "example": 0,
+            "description": "Новый порядок в колонке"
+          }
+        },
+        "required": [
+          "columnId",
+          "order"
+        ]
+      },
+      "CreateAttachmentDto": {
+        "type": "object",
+        "properties": {
+          "fileName": {
+            "type": "string",
+            "example": "document.pdf",
+            "description": "Оригинальное имя файла"
+          },
+          "mimeType": {
+            "type": "string",
+            "example": "application/pdf",
+            "description": "MIME-тип"
+          },
+          "size": {
+            "type": "number",
+            "example": 102400,
+            "description": "Размер файла в байтах"
+          },
+          "objectName": {
+            "type": "string",
+            "example": "tasks/1/uuid.pdf",
+            "description": "Нужно передавать только при подтверждении (confirm)"
+          }
+        },
+        "required": [
+          "fileName",
+          "mimeType",
+          "size"
+        ]
+      },
+      "CreateUserDto": {
+        "type": "object",
+        "properties": {
+          "initial": {
+            "type": "string",
+            "example": "Иванов Иван Иванович",
+            "description": "ФИО"
+          },
+          "serviceNumber": {
+            "type": "string",
+            "example": "12345",
+            "description": "Табельный номер"
+          },
+          "login": {
+            "type": "string",
+            "example": "ivan_ivanov",
+            "description": "Логин"
+          },
+          "note": {
+            "type": "string",
+            "example": "Примечание к сотруднику",
+            "description": "Примечание"
+          },
+          "role": {
+            "type": "string",
+            "example": "admin",
+            "description": "Роль пользователя"
+          },
+          "image": {
+            "type": "string",
+            "example": "http://photo.png",
+            "description": "Аватар пользователя"
+          }
+        },
+        "required": [
+          "initial",
+          "serviceNumber",
+          "login",
+          "note"
+        ]
+      },
+      "User": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "number",
+            "example": 1,
+            "description": "Уникальный идентификатор"
+          },
+          "erpId": {
+            "type": "string",
+            "example": "erp-uuid-123",
+            "description": "ID пользователя в ERP"
+          },
+          "initial": {
+            "type": "string",
+            "example": "Петров Виталий Валентинович",
+            "description": "ФИО"
+          },
+          "serviceNumber": {
+            "type": "string",
+            "example": "001",
+            "description": "Табельный номер"
+          },
+          "login": {
+            "type": "string",
+            "example": "Петров В.В.",
+            "description": "Логин"
+          },
+          "image": {
+            "type": "string",
+            "example": "http://photo.png",
+            "description": "Аватар пользователя"
+          },
+          "ban": {
+            "type": "boolean",
+            "example": false,
+            "description": "Блокировка пользователя"
+          },
+          "role": {
+            "type": "string",
+            "example": "admin",
+            "enum": [
+              "admin"
+            ],
+            "description": "Роль пользователя"
+          }
+        },
+        "required": [
+          "id",
+          "erpId",
+          "initial",
+          "serviceNumber",
+          "login",
+          "image",
+          "ban",
+          "role"
+        ]
+      },
+      "UpdateUserDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "example": "2",
+            "default": null,
+            "description": "Идентификатор пользователя"
+          },
+          "initial": {
+            "type": "string",
+            "example": "Иванов Иван Иванович",
+            "description": "ФИО"
+          },
+          "serviceNumber": {
+            "type": "string",
+            "example": "12345",
+            "description": "Табельный номер"
+          },
+          "login": {
+            "type": "string",
+            "example": "ivan_ivanov",
+            "description": "Логин"
+          },
+          "role": {
+            "type": "string",
+            "example": "admin",
+            "description": "Роль пользователя"
+          },
+          "image": {
+            "type": "string",
+            "example": "http://photo.png",
+            "description": "Аватар пользователя"
+          }
+        },
+        "required": [
+          "id",
+          "initial",
+          "serviceNumber",
+          "login"
+        ]
+      },
+      "CheckTabelUniqueDto": {
+        "type": "object",
+        "properties": {
+          "serviceNumber": {
+            "type": "string",
+            "example": "001",
+            "description": "Табель"
+          }
+        },
+        "required": [
+          "serviceNumber"
+        ]
+      },
+      "GetUsersDto": {
+        "type": "object",
+        "properties": {
+          "light": {
+            "type": "boolean",
+            "example": true,
+            "description": "Нужны ли все данные",
+            "default": false
+          },
+          "ban": {
+            "type": "boolean",
+            "example": false,
+            "description": "Забанены ли пользователи",
+            "default": false
+          },
+          "searchSring": {
+            "type": "string",
+            "example": "",
+            "description": "Строка поиска"
+          },
+          "page": {
+            "type": "number",
+            "example": 1,
+            "description": "Страница пагинации",
+            "default": 1
+          },
+          "isBan": {
+            "type": "boolean",
+            "example": false,
+            "description": "Получить пользователей из архива",
+            "default": false
+          },
+          "ids": {
+            "example": [
+              1,
+              2,
+              3
+            ],
+            "description": "Массив id, по которым ищем пользователей (необязательно)",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "light",
+          "ban",
+          "searchSring",
+          "page",
+          "isBan"
+        ]
+      },
+      "BanUserDto": {
+        "type": "object",
+        "properties": {
+          "userId": {
+            "type": "number",
+            "example": 2,
+            "description": "Идентификатор пользователя"
+          }
+        },
+        "required": [
+          "userId"
+        ]
+      }
+    }
+  },
+  "security": [
+    {
+      "cookie-auth": []
+    }
+  ]
+}

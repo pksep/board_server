@@ -1,0 +1,1 @@
+ALTER TABLE "public"."board_columns" ADD COLUMN IF NOT EXISTS "status" VARCHAR(32) DEFAULT NULL;

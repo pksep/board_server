@@ -1,0 +1,40 @@
+[package]
+name = "board-server"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+anyhow = "1"
+dotenvy = "0.15"
+utoipa-swagger-ui = { version = "10", default-features = false, features = ["axum", "vendored"] }
+axum = { version = "0.8", features = ["multipart"] }
+aws-sdk-s3 = { version = "1", default-features = false, features = ["behavior-version-latest","rt-tokio","default-https-client"] }
+uuid = { version = "1", features = ["v4"] }
+mime_guess = "2"
+regex = "1"
+base64 = "0.22"
+chrono = "0.4"
+jsonwebtoken = { version = "9", default-features = false }
+percent-encoding = "2"
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls-native-roots"] }
+serde = { version = "1", features = ["derive"] }
+sha2 = "0.10"
+subtle = "2"
+tower-http = { version = "0.6", features = ["cors", "fs"] }
+futures-util = { version = "0.3", default-features = false }
+lapin = { version = "4.13", default-features = false, features = ["tokio", "rustls", "rustls--ring", "rustls-native-certs"] }
+serde_json = { version = "1", features = ["preserve_order"] }
+jsonschema = { version = "0.46", default-features = false }
+tower = { version = "0.5", features = ["util"] }
+socketioxide = {version="0.18", features=["extensions"]}
+sqlx = { version = "0.8.6", default-features = false, features = ["postgres", "runtime-tokio", "tls-rustls-ring-native-roots", "json"] }
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "time", "signal"] }
+redis = { version = "1.8", default-features = false, features = ["tokio-rustls-comp", "connection-manager"] }
+async-trait = "0.1"
+
+[dev-dependencies]
+aws-lc-rs = "1"
+tokio-tungstenite = "0.30"
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", default-features = false, features = ["registry"] }

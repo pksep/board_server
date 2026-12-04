@@ -1,7 +1,8 @@
-#   Refer for explanation to following link:
-#   https://github.com/evilmartians/lefthook/blob/master/docs/configuration.md
+[pre-push.commands.format]
+run = "cargo fmt --all -- --check"
+
 [pre-push.commands.lint]
-run = "bun run lint"
+run = "cargo clippy --locked --all-targets -j 2 -- -D warnings"
 
 [[pre-commit.only]]
 ref = "main"
