@@ -126,11 +126,11 @@ pub async fn run(url: &str, action: &str, target: Option<&str>) -> Result<()> {
                 .execute(&mut *tx)
                 .await?;
         }
-        sqlx::query(
-            r#"CREATE TABLE IF NOT EXISTS "SequelizeMeta" (name varchar(255) PRIMARY KEY)"#,
-        )
-        .execute(&mut *tx)
-        .await?;
+        if !has_ledger {
+            sqlx::query(r#"CREATE TABLE "SequelizeMeta" (name varchar(255) PRIMARY KEY)"#)
+                .execute(&mut *tx)
+                .await?;
+        }
         tx.commit().await?;
         for m in MIGRATIONS
             .iter()

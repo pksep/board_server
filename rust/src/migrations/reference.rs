@@ -28,6 +28,37 @@ async fn statuses(db: &PgPool) -> Result<Vec<Option<String>>> {
     )
 }
 
+db_case!(startup_with_restricted_runtime_role, "", |db| {
+    let role = format!("board_runtime_test_{}", uuid::Uuid::new_v4().simple());
+    sqlx::query(&format!("CREATE ROLE {role} LOGIN"))
+        .execute(db)
+        .await?;
+    sqlx::query(&format!("GRANT USAGE ON SCHEMA public TO {role}"))
+        .execute(db)
+        .await?;
+    sqlx::query(&format!(r#"GRANT SELECT ON "SequelizeMeta" TO {role}"#))
+        .execute(db)
+        .await?;
+    let mut url = reqwest::Url::parse(&std::env::var("BOARD_RUST_TEST_DATABASE_URL")?)?;
+    url.set_path(db.connect_options().get_database().unwrap());
+    url.set_username(&role).unwrap();
+    url.set_password(None).unwrap();
+    let can_create: bool =
+        sqlx::query_scalar("SELECT has_schema_privilege($1, 'public', 'CREATE')")
+            .bind(&role)
+            .fetch_one(db)
+            .await?;
+    assert!(!can_create);
+    let result = run(url.as_str(), "up", None).await;
+    sqlx::query(&format!("DROP OWNED BY {role}"))
+        .execute(db)
+        .await?;
+    sqlx::query(&format!("DROP ROLE {role}"))
+        .execute(db)
+        .await?;
+    result?;
+});
+
 db_case!(
     responsibles_norms_and_merged_statuses,
     r#"
