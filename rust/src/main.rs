@@ -225,7 +225,7 @@ async fn main() -> Result<()> {
         .filter(|n| *n > 0)
         .unwrap_or(10_000);
     let db = PgPoolOptions::new()
-        .max_connections(50)
+        .max_connections(10)
         .min_connections(5)
         .acquire_timeout(Duration::from_secs(60))
         .idle_timeout(Duration::from_secs(30))
