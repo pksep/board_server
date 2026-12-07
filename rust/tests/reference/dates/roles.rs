@@ -166,7 +166,7 @@ reference_test!(
         );
         rules(
             t,
-            json!({"assignee":{"canEditAttributes":false},"responsible":{"canEditAttributes":true}}),
+            json!({"assignee":{"canEditAttributes":false},"responsible":{"canEditAttributes":true},"otherMember":{"canEditAttributes":false}}),
         )
         .await?;
         patch(t, MEMBER, json!({"timeNormMinutes":45}), 200).await?;

@@ -179,6 +179,7 @@ reference_test!(executor_attributes_without_management, SETUP, |t| {
         403,
     )
     .await?;
+    rules(t, json!({"assignee":{"canEditAttributes":false}})).await?;
     patch(
         t,
         MEMBER,
@@ -189,7 +190,6 @@ reference_test!(executor_attributes_without_management, SETUP, |t| {
     let row = task(t, 1).await?;
     assert_eq!(row["title"], "Existing task");
     assert_eq!(row["controller_ids"], json!([1]));
-    rules(t, json!({"assignee":{"canEditAttributes":false}})).await?;
     patch(t, MEMBER, json!({"customAttributeValues":{}}), 403).await?;
 });
 reference_test!(attributes_require_project_access, SETUP, |t| {
