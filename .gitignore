@@ -67,3 +67,5 @@ source/
 .compose-data
 .qodo
 .test-artifacts/
+
+/target/

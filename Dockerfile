@@ -1,52 +1,26 @@
-# syntax=docker/dockerfile:1.7
+# syntax=docker/dockerfile:1
+FROM rust:1.97-bookworm AS build
+WORKDIR /src
+COPY Cargo.toml Cargo.lock ./
+COPY rust/Cargo.toml rust/Cargo.toml
+COPY rust/src rust/src
+COPY rust/migrations rust/migrations
+RUN --mount=type=cache,target=/usr/local/cargo/registry \
+    --mount=type=cache,target=/src/target \
+    cargo build --release --locked -j 2 && install target/release/board-server /usr/local/bin/board-server
 
-FROM node:20-slim AS base
-
-ENV BUN_INSTALL=/root/.bun
-ENV PATH=$BUN_INSTALL/bin:$PATH
-
-RUN apt-get update \
-    && apt-get install -y --no-install-recommends ca-certificates curl unzip \
-    && rm -rf /var/lib/apt/lists/* \
-    && curl -fsSL https://bun.sh/install | bash
-
-FROM base AS deps
-WORKDIR /app/board_server
-
-COPY package.json /app/board_server/package.json
-COPY bun.lock /app/board_server/bun.lock
-COPY .npmrc /app/board_server/.npmrc
-
-RUN --mount=type=cache,target=/root/.bun/install/cache \
-    bun install --frozen-lockfile --ignore-scripts
-
-# Fail during image build if Umzug's runtime dependency graph is incomplete.
-RUN node -e "require('umzug')"
-
-FROM deps AS build
-
-COPY tsconfig.json /app/board_server/tsconfig.json
-COPY tsconfig.build.json /app/board_server/tsconfig.build.json
-COPY nest-cli.json /app/board_server/nest-cli.json
-COPY src /app/board_server/src
-
-RUN bun run build
-
-FROM node:20-slim AS runtime
-WORKDIR /app/board_server
-
+FROM debian:bookworm-slim AS settings
 ARG ENV_FILE=.production.env
-ENV NODE_ENV=production
+RUN --mount=type=bind,source=env,target=/settings,readonly \
+    case "$ENV_FILE" in ""|*/*|.|..) exit 1;; esac && \
+    if [ -f "/settings/$ENV_FILE" ]; then cp "/settings/$ENV_FILE" /board.env; \
+    elif [ "$ENV_FILE" = .production.env ]; then touch /board.env; else exit 1; fi
 
-COPY --from=deps /app/board_server/node_modules /app/board_server/node_modules
-COPY --from=build /app/board_server/dist /app/board_server/dist
-COPY package.json /app/board_server/package.json
-COPY env/${ENV_FILE} /app/board_server/env/.production.env
-COPY migrations /app/board_server/migrations
-COPY seeders /app/board_server/seeders
-COPY docker-entrypoint.sh /app/board_server/docker-entrypoint.sh
-
+FROM debian:bookworm-slim
+WORKDIR /app/board_server
+COPY --from=build /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/ca-certificates.crt
+COPY --from=build /usr/local/bin/board-server /usr/local/bin/board-server
+COPY --from=settings --chown=65532:65532 --chmod=0400 /board.env env/.production.env
+USER 65532:65532
 EXPOSE 5000
-
-ENTRYPOINT ["/bin/sh", "/app/board_server/docker-entrypoint.sh"]
-CMD ["node", "dist/main.js"]
+ENTRYPOINT ["/usr/local/bin/board-server"]
