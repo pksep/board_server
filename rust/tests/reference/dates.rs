@@ -233,6 +233,7 @@ reference_test!(
     |t| {
         patch(t, OWNER, json!({"controllerIds":[2]}), 400).await?;
         executor(t, 3).await?;
+        rules(t, json!({"assignee":{"canEditAttributes":false}})).await?;
         patch(t, SECOND, json!({"controllerIds":[3]}), 403).await?;
         assert_eq!(task(t, 1).await?["controller_ids"], json!([1]));
     }

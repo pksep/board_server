@@ -110,27 +110,22 @@ pub fn allow_create(rules: &Value, col: i32, user: i32) -> bool {
 }
 pub fn allow_edit(body: &Value, task: &Value, rules: &Value, user: i32) -> ApiResult<()> {
     let roles = roles(task, user);
-    let mut attributes = vec![];
-    for key in body.as_object().ok_or(INVALID)?.keys() {
-        match key.as_str() {
-            "description" => (),
-            "title" | "assigneeIds" | "controllerIds" | "responsibleIds" => {
-                if !(roles.contains(&"controller")
-                    || key == "assigneeIds" && roles.contains(&"responsible"))
-                {
-                    return Err(DENIED);
-                }
-            }
-            _ => attributes.push(key.as_str()),
+    let controller = roles.contains(&"controller");
+    let attributes = roles
+        .iter()
+        .any(|r| rules[*r]["canEditAttributes"] != false);
+    for field in body.as_object().ok_or(INVALID)?.keys() {
+        let allowed = match field.as_str() {
+            "description" => true,
+            "title" => controller,
+            "controllerIds" | "responsibleIds" => attributes || controller,
+            "assigneeIds" => attributes || controller || roles.contains(&"responsible"),
+            "startDate" => attributes || roles.contains(&"assignee"),
+            _ => attributes,
+        };
+        if !allowed {
+            return Err(DENIED);
         }
-    }
-    if !attributes.is_empty()
-        && !roles
-            .iter()
-            .any(|r| rules[*r]["canEditAttributes"] != false)
-        && !(roles.contains(&"assignee") && attributes.iter().all(|&key| key == "startDate"))
-    {
-        return Err(DENIED);
     }
     Ok(())
 }

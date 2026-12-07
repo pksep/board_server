@@ -60,6 +60,7 @@ reference_test!(executor_edits_standard_attributes, SETUP, |t| {
     assert_eq!(row["controller_ids"], json!([1]));
     assert!(event_count(&socket.events().await?, "task:updated") > 0);
     patch(t, MEMBER, json!({"dueDate":"2026-10-01T00:00:00Z"}), 400).await?;
+    rules(t, json!({"assignee":{"canEditAttributes":false}})).await?;
     patch(t, MEMBER, json!({"assigneeIds":[3]}), 403).await?;
     patch(
         t,
@@ -69,7 +70,6 @@ reference_test!(executor_edits_standard_attributes, SETUP, |t| {
     )
     .await?;
     assert_eq!(task(t, 1).await?["priority"], "high");
-    rules(t, json!({"assignee":{"canEditAttributes":false}})).await?;
     patch(t, MEMBER, json!({"priority":"low"}), 403).await?;
     patch(t, OWNER, json!({"priority":"low"}), 200).await?;
 });
@@ -110,6 +110,7 @@ reference_test!(transfer_management_preserving_authorship, SETUP, |t| {
     patch(t, SECOND, json!({"title":"Controller update"}), 200).await?;
     patch(t, SECOND, json!({"controllerIds":[3]}), 200).await?;
     patch(t, OWNER, json!({"title":"Revoked author update"}), 403).await?;
+    rules(t, json!({"otherMember":{"canEditAttributes":false}})).await?;
     patch(t, OWNER, json!({"controllerIds":[1]}), 403).await?;
     patch(
         t,
@@ -146,6 +147,7 @@ reference_test!(
     |t| {
         executor(t, 2).await?;
         member(t, 3).await?;
+        rules(t, json!({"assignee":{"canEditAttributes":false},"responsible":{"canEditAttributes":false}})).await?;
         patch(t, OWNER, json!({"responsibleIds":[2]}), 200).await?;
         patch(t, MEMBER, json!({"assigneeIds":[3]}), 200).await?;
         for body in [
@@ -164,7 +166,7 @@ reference_test!(
         );
         rules(
             t,
-            json!({"assignee":{"canEditAttributes":true},"responsible":{"canEditAttributes":true}}),
+            json!({"assignee":{"canEditAttributes":false},"responsible":{"canEditAttributes":true}}),
         )
         .await?;
         patch(t, MEMBER, json!({"timeNormMinutes":45}), 200).await?;
@@ -173,6 +175,42 @@ reference_test!(
         patch(t, MEMBER, json!({"assigneeIds":[]}), 403).await?;
     }
 );
+reference_test!(
+    project_attribute_rule_controls_task_assignments,
+    SETUP,
+    |t| {
+        member(t, 2).await?;
+        let assignments = json!({"controllerIds":[3],"responsibleIds":[3],"assigneeIds":[3]});
+        patch(t, SECOND, assignments.clone(), 404).await?;
+        patch(t, MEMBER, assignments.clone(), 400).await?;
+        member(t, 3).await?;
+        for ruleset in [
+            Value::Null,
+            json!({"otherMember":{"canEditAttributes":true}}),
+        ] {
+            rules(t, ruleset).await?;
+            let saved = patch(t, MEMBER, assignments.clone(), 200).await?;
+            assert_eq!(saved["controllerIds"], json!([3]));
+            assert_eq!(saved["responsibleIds"], json!([3]));
+            assert_eq!(saved["assignees"][0]["userId"], 3);
+            assert_eq!(saved["createdById"], 1);
+            patch(t, MEMBER, json!({"title":"Restricted"}), 403).await?;
+            patch(t, MEMBER, json!({"controllerIds":[]}), 400).await?;
+        }
+        rules(t, json!({"otherMember":{"canEditAttributes":true},"boards":[{"boardId":1,"otherMember":{"canEditAttributes":false}}]})).await?;
+        for (field, value) in [
+            ("controllerIds", json!([2])),
+            ("responsibleIds", json!([])),
+            ("assigneeIds", json!([])),
+        ] {
+            patch(t, MEMBER, json!({field:value}), 403).await?;
+        }
+        let row = task(t, 1).await?;
+        assert_eq!(row["controller_ids"], json!([3]));
+        assert_eq!(row["responsible_ids"], json!([3]));
+    }
+);
+
 reference_test!(combine_roles_for_archive_movement, SETUP, |t| {
     executor(t, 2).await?;
     member(t, 3).await?;
