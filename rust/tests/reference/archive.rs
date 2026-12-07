@@ -167,6 +167,36 @@ reference_test!(archived_subtask_before_pagination, SETUP, |t| {
     assert_eq!(r["total"], 1);
     assert_eq!(r["items"][0]["id"], 2);
 });
+
+reference_test!(project_archive_keeps_original_locations, SETUP, |t| {
+    let catalog = "/projects/1/archived-task-columns";
+    assert_eq!(ids(&get(t, catalog).await?), [1]);
+    delete(t, CHILD).await?;
+    let columns = get(t, catalog).await?;
+    assert_eq!(ids(&columns), [1, 2]);
+    assert_eq!(columns[1]["boardArchived"], false);
+    assert_eq!(columns[1]["boardTitle"], "Original board");
+    assert_eq!(
+        ids(&list(t, 2, "archive=archived&limit=10").await?["items"]),
+        [2]
+    );
+    restore(t, CHILD, 201).await?;
+    assert_eq!(ids(&get(t, catalog).await?), [1]);
+    restore(t, "/tasks/3", 201).await?;
+    assert!(get(t, catalog).await?.as_array().unwrap().is_empty());
+    delete(t, BOARD).await?;
+    let columns = get(t, catalog).await?;
+    assert_eq!(ids(&columns), [1, 2]);
+    assert!(
+        columns
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|c| c["boardArchived"] == true)
+    );
+    t.request(Some(OUTSIDER), Method::GET, catalog, None, 404)
+        .await?;
+});
 reference_test!(archived_author_and_search, SETUP, |t| {
     delete(t, ROOT).await?;
     let r = list(t, 1, "archive=archived&limit=1&creatorIds=1&search=Root").await?;

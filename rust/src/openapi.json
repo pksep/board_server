@@ -105,6 +105,20 @@
         ]
       }
     },
+    "/api/projects/{projectId}/archived-task-columns": {
+      "get": {
+        "operationId": "ProjectsController_getArchivedTaskColumns",
+        "summary": "Колонки проекта с архивными задачами",
+        "parameters": [
+          { "name": "projectId", "required": true, "in": "path", "schema": { "type": "integer" } }
+        ],
+        "responses": {
+          "200": { "description": "Колонки в порядке досок и колонок с указанием исходной доски" },
+          "404": { "description": "Проект недоступен" }
+        },
+        "tags": ["Проекты"]
+      }
+    },
     "/api/projects/{projectId}/boards": {
       "get": {
         "operationId": "BoardsController_getByProject",
