@@ -5,6 +5,10 @@ permissions:
 
 jobs:
   server:
+    strategy:
+      fail-fast: false
+      matrix:
+        postgres: ["15.18-alpine", "17-alpine"]
     runs-on: ubuntu-latest
     timeout-minutes: 60
     env:
@@ -18,7 +22,7 @@ jobs:
         ports: ["127.0.0.1:56371:6379"]
         options: --health-cmd "redis-cli ping" --health-interval 5s --health-timeout 3s --health-retries 24
       postgres:
-        image: postgres:17-alpine
+        image: postgres:${{ matrix.postgres }}
         ports: ["127.0.0.1:55471:5432"]
         env:
           POSTGRES_USER: boardqa

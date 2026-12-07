@@ -58,7 +58,7 @@ async fn concurrent_starts(f: &TestDb) -> Result<()> {
     let applied: i64 = sqlx::query_scalar(r#"SELECT count(*) FROM "SequelizeMeta""#)
         .fetch_one(&f.db)
         .await?;
-    ensure!(applied == 26);
+    ensure!(applied == 29);
     ensure!(f.migrate("up")?.is_empty());
     Ok(())
 }
