@@ -15,7 +15,7 @@ use sqlx::{PgConnection, PgPool};
 const ACCESS: &str = r#"WITH accessible AS (SELECT id FROM projects p WHERE p."deletedAt" IS NULL AND
     (p.created_by_id=$1 OR EXISTS(SELECT FROM project_members pm WHERE pm.project_id=p.id AND pm.user_id=$1)))"#;
 const SOURCE: &str = r#"FROM activity_events e LEFT JOIN activity_event_recipients r ON r.event_id=e.id AND r.user_id=$1
-    JOIN tasks t ON e.entity_type='task' AND t.id::text=e.entity_id JOIN board_columns c ON c.id=t.column_id
+    JOIN tasks t ON e.entity_type='task' AND t.id=public.activity_task_entity_id(e.entity_id) JOIN board_columns c ON c.id=t.column_id
     JOIN boards b ON b.id=c.board_id JOIN projects p ON p.id=e.project_id JOIN accessible src ON src.id=p.id
     JOIN accessible dest ON dest.id=b.project_id"#;
 
@@ -84,6 +84,20 @@ pub async fn feed(
         AND ($4::int IS NULL OR e.id<$4) AND ($5::int IS NULL OR e.id>$5) ORDER BY e.id {order} LIMIT $6"#
     );
     let mut tx = crate::browse::snapshot(&app).await?;
+    let projects: Vec<i32> =
+        sqlx::query_scalar(&format!("{ACCESS} SELECT id FROM accessible ORDER BY id"))
+            .bind(user.id)
+            .fetch_all(&mut *tx)
+            .await?;
+    // No history is visible without access; avoid scanning events on this path.
+    if projects.is_empty() {
+        tx.commit().await?;
+        let mut result = json!({"items":[],"nextCursor":null,"accessibleProjectIds":[]});
+        if scope == "notifications" {
+            result["notificationSince"] = prefs;
+        }
+        return Ok(Json(result));
+    }
     let mut rows: Vec<Value> = sqlx::query_scalar(&sql)
         .bind(user.id)
         .bind(scope)
@@ -93,11 +107,6 @@ pub async fn feed(
         .bind(size + 1)
         .fetch_all(&mut *tx)
         .await?;
-    let projects: Vec<i32> =
-        sqlx::query_scalar(&format!("{ACCESS} SELECT id FROM accessible ORDER BY id"))
-            .bind(user.id)
-            .fetch_all(&mut *tx)
-            .await?;
     tx.commit().await?;
     let more = rows.len() > size as usize;
     rows.truncate(size as usize);
@@ -157,7 +166,8 @@ pub async fn mark(
     let sql = format!(
         r#"{ACCESS},marked AS (UPDATE activity_event_recipients r SET read_at=now()
         WHERE r.user_id=$1 AND r.read_at IS NULL AND r.event_id IN(SELECT e.id {SOURCE} WHERE r.user_id=$1
-        AND (t.id=$2 OR e.project_id=$3) AND e.id<=coalesce($4,(SELECT max(id) FROM activity_events))) RETURNING event_id)
+        AND ($2::int IS NULL OR public.activity_task_entity_id(e.entity_id)=$2)
+        AND ($3::int IS NULL OR e.project_id=$3) AND e.id<=coalesce($4,(SELECT max(id) FROM activity_events))) RETURNING event_id)
         SELECT coalesce(max(event_id),0)::int FROM marked"#
     );
     let through: i32 = sqlx::query_scalar(&sql)

@@ -2,6 +2,138 @@ use super::*;
 use crate::reference_db::db_case;
 use serde_json::{Value, json};
 use sqlx::PgPool;
+
+db_case!(
+    task_activity_index_repairs_legacy_definitions_and_replays,
+    r#"CREATE TABLE activity_events(id int PRIMARY KEY, entity_type text, entity_id text);
+       CREATE TABLE "SequelizeMeta"(name varchar(255) PRIMARY KEY);
+       INSERT INTO activity_events VALUES(1,'task','001'),(2,'task','bad'),(3,'task','2147483648');"#,
+    false,
+    |db| {
+        let original = MIGRATIONS
+            .iter()
+            .find(|m| m.name.starts_with("20261123120000-"))
+            .unwrap();
+        let replay = MIGRATIONS
+            .iter()
+            .find(|m| m.name.starts_with("20261125120000-repair"))
+            .unwrap();
+        let compatibility = MIGRATIONS
+            .iter()
+            .find(|m| m.name == "20261207120000-task-activity-postgres15-compat")
+            .unwrap();
+        let mut connection = db.acquire().await?;
+        // Simulate an interrupted old build, left invalid by malformed history.
+        assert!(sqlx::query("CREATE INDEX CONCURRENTLY activity_events_task_lookup_idx ON activity_events ((entity_id::integer),id) WHERE entity_type='task'")
+            .execute(&mut *connection).await.is_err());
+        apply(&mut connection, original, true).await?;
+        let valid: bool = sqlx::query_scalar("SELECT indisvalid FROM pg_index WHERE indexrelid='activity_events_task_lookup_idx'::regclass")
+            .fetch_one(&mut *connection).await?;
+        assert!(valid);
+        let converted: Vec<Option<i32>> = sqlx::query_scalar(
+            "SELECT public.activity_task_entity_id(entity_id) FROM activity_events ORDER BY id",
+        )
+        .fetch_all(&mut *connection)
+        .await?;
+        assert_eq!(converted, [Some(1), None, None]);
+        // The replay also replaces a valid pre-repair definition.
+        sqlx::raw_sql("DROP INDEX activity_events_task_lookup_idx; CREATE INDEX activity_events_task_lookup_idx ON activity_events(entity_id,id)")
+            .execute(&mut *connection).await?;
+        apply(&mut connection, replay, true).await?;
+        let definition: String = sqlx::query_scalar(
+            "SELECT pg_get_indexdef('activity_events_task_lookup_idx'::regclass)",
+        )
+        .fetch_one(&mut *connection)
+        .await?;
+        assert!(definition.contains("activity_task_entity_id"));
+        apply(&mut connection, replay, false).await?;
+        apply(&mut connection, original, false).await?;
+        apply(&mut connection, original, true).await?;
+        apply(&mut connection, replay, true).await?;
+        // Existing ledgers must receive the corrected function without rerunning
+        // old migrations, even if an empty history allowed their index to finish.
+        sqlx::raw_sql(r#"CREATE OR REPLACE FUNCTION public.activity_task_entity_id(value text)
+            RETURNS integer LANGUAGE plpgsql IMMUTABLE STRICT PARALLEL SAFE AS $fn$
+            BEGIN IF pg_catalog.pg_input_is_valid(value,'integer') THEN RETURN value::integer; END IF; RETURN NULL; END; $fn$;"#)
+            .execute(&mut *connection).await?;
+        apply(&mut connection, compatibility, true).await?;
+        apply(&mut connection, compatibility, false).await?;
+        apply(&mut connection, compatibility, true).await?;
+        let modern: bool =
+            sqlx::query_scalar("SELECT current_setting('server_version_num')::integer >= 160000")
+                .fetch_one(&mut *connection)
+                .await?;
+        let flags: (String, String, bool) = sqlx::query_as(
+            "SELECT proparallel::text,provolatile::text,proisstrict FROM pg_proc
+             WHERE oid='public.activity_task_entity_id(text)'::regprocedure",
+        )
+        .fetch_one(&mut *connection)
+        .await?;
+        assert_eq!(
+            flags,
+            (if modern { "s" } else { "u" }.into(), "i".into(), true)
+        );
+        sqlx::raw_sql(
+            "ALTER TABLE activity_events SET(parallel_workers=2);
+            SET max_parallel_workers_per_gather=2; SET min_parallel_table_scan_size=0;
+            SET parallel_setup_cost=0; SET parallel_tuple_cost=0;",
+        )
+        .execute(&mut *connection)
+        .await?;
+        let total: i64 = sqlx::query_scalar(
+            "SELECT sum(public.activity_task_entity_id(entity_id)) FROM activity_events",
+        )
+        .fetch_one(&mut *connection)
+        .await?;
+        assert_eq!(total, 1);
+        for value in [
+            Some("001"),
+            Some("+001"),
+            Some("\t1\r\n"),
+            Some("-0"),
+            Some("-001"),
+            Some("2147483647"),
+            Some("-2147483648"),
+            Some("2147483648"),
+            Some("-2147483649"),
+            Some("external"),
+            Some("1.0"),
+            Some(""),
+            Some("+"),
+            None,
+        ] {
+            let native = sqlx::query_scalar::<_, Option<i32>>("SELECT $1::text::integer")
+                .bind(value)
+                .fetch_one(&mut *connection)
+                .await;
+            let expected = match native {
+                Ok(id) => id,
+                Err(sqlx::Error::Database(error)) => {
+                    assert!(matches!(error.code().as_deref(), Some("22P02" | "22003")));
+                    None
+                }
+                Err(error) => return Err(error.into()),
+            };
+            let safe: Option<i32> = sqlx::query_scalar("SELECT public.activity_task_entity_id($1)")
+                .bind(value)
+                .fetch_one(&mut *connection)
+                .await?;
+            assert_eq!(safe, expected);
+        }
+        sqlx::query("SET enable_seqscan=off")
+            .execute(&mut *connection)
+            .await?;
+        let plan: Value = sqlx::query_scalar("EXPLAIN (FORMAT JSON) SELECT id FROM activity_events WHERE entity_type='task' AND public.activity_task_entity_id(entity_id)=1")
+            .fetch_one(&mut *connection).await?;
+        assert!(plan.to_string().contains("activity_events_task_lookup_idx"));
+        assert_eq!(
+            sqlx::query_scalar::<_, i64>("SELECT count(*) FROM activity_events")
+                .fetch_one(&mut *connection)
+                .await?,
+            3
+        );
+    }
+);
 async fn migration(db: &PgPool, name: &str, up: bool) -> Result<()> {
     let m = MIGRATIONS
         .iter()

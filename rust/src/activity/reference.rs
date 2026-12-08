@@ -8,6 +8,81 @@ use crate::{
 use anyhow::Result;
 use axum::extract::Path;
 const SETUP: &str = include_str!("../../tests/reference/activity_feed.sql");
+
+db_case!(empty_access_does_not_read_locked_history, SETUP, |db| {
+    let app = App::isolated(db, legacy()).await?;
+    let mut lock = db.begin().await?;
+    sqlx::query("LOCK activity_events IN ACCESS EXCLUSIVE MODE")
+        .execute(&mut *lock)
+        .await?;
+    let page = tokio::time::timeout(
+        std::time::Duration::from_secs(2),
+        feed(
+            State(app),
+            user(4),
+            Query(Feed {
+                scope: Some("all".into()),
+                before_id: None,
+                after_id: None,
+                limit: Some(20),
+            }),
+        ),
+    )
+    .await??;
+    assert_eq!(
+        page.0,
+        json!({"items":[],"nextCursor":null,"accessibleProjectIds":[]})
+    );
+    lock.rollback().await?;
+});
+
+db_case!(
+    legacy_task_ids_preserve_feed_counts_and_read_boundaries,
+    SETUP,
+    |db| {
+        let (app, h) = board(db).await?;
+        sqlx::raw_sql(
+            r#"
+        INSERT INTO tasks(id,title,task_number,column_id,created_by_id,"createdAt","updatedAt")
+        VALUES(1,'Legacy task',1,1,1,now(),now());
+        INSERT INTO activity_events(id,project_id,entity_type,entity_id,action_type)
+        VALUES(1,1,'task','001','updated'),(2,1,'task','+1','updated'),
+              (3,1,'task',' 1 ','updated'),(4,1,'task','broken','updated'),
+              (5,1,'task','2147483648','updated');
+        INSERT INTO activity_event_recipients(event_id,user_id,history_visible)
+        SELECT id,2,true FROM activity_events;
+    "#,
+        )
+        .execute(db)
+        .await?;
+        assert_eq!(mine(&app, None).await?, [3, 2, 1]);
+        assert_eq!(counts(State(app.clone()), user(2)).await?.0["total"], 3);
+        let result = mark(
+            State(app.clone()),
+            user(2),
+            Json(Mark {
+                task_id: Some(1),
+                project_id: None,
+                through_event_id: Some(2),
+            }),
+        )
+        .await?;
+        assert_eq!(result.0["throughEventId"], 2);
+        assert_eq!(counts(State(app.clone()), user(2)).await?.0["total"], 1);
+        let unread: Vec<i32> = sqlx::query_scalar(
+        "SELECT event_id FROM activity_event_recipients WHERE read_at IS NULL ORDER BY event_id"
+    ).fetch_all(db).await?;
+        assert_eq!(unread, [3, 4, 5]);
+        assert!(mine(&app, Some(3)).await?.is_empty());
+        assert_eq!(
+            sqlx::query_scalar::<_, i64>("SELECT count(*) FROM activity_events")
+                .fetch_one(db)
+                .await?,
+            5
+        );
+        h.close().await;
+    }
+);
 fn user(id: i32) -> Extension<Session> {
     Extension(Session {
         id,

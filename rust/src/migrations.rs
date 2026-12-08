@@ -43,7 +43,13 @@ const MIGRATIONS: &[Migration] = &[
     migration!("20261116120000-add-project-show-in-production"),
     migration!("20261117120000-add-project-production-visibility"),
     migration!("20261120120000-personal-production-dates"),
+    migration!("20261123120000-add-task-activity-lookup-index"),
     migration!("20261125120000-add-project-task-permissions"),
+    Migration {
+        name: "20261125120000-repair-task-activity-lookup-index.js",
+        up: include_str!("../migrations/20261123120000-add-task-activity-lookup-index.up.sql"),
+        down: "", // The original migration owns the repaired index.
+    },
     migration!("20261127120000-task-start-date-revision"),
     migration!("20261201120000-add-production-in-progress-columns"),
     migration!("20261201180000-add-task-notification-kind"),
@@ -56,6 +62,11 @@ const MIGRATIONS: &[Migration] = &[
         name: "20261202123000-attachment-removals",
         up: include_str!("../migrations/20261202123000-attachment-removals.up.sql"),
         down: include_str!("../migrations/20261202123000-attachment-removals.down.sql"),
+    },
+    Migration {
+        name: "20261207120000-task-activity-postgres15-compat",
+        up: include_str!("../migrations/20261123120000-add-task-activity-lookup-index.up.sql"),
+        down: "", // Keep the compatible conversion used by live reads.
     },
 ];
 
@@ -155,8 +166,37 @@ pub async fn run(url: &str, action: &str, target: Option<&str>) -> Result<()> {
 
 async fn apply(db: &mut PgConnection, m: &Migration, up: bool) -> Result<()> {
     let sql = if up { m.up } else { m.down };
-    let concurrent = m.name.starts_with("20261103120000-");
-    if concurrent {
+    let activity = m.name == "20261123120000-add-task-activity-lookup-index.js"
+        || m.name == "20261125120000-repair-task-activity-lookup-index.js"
+        || m.name == "20261207120000-task-activity-postgres15-compat";
+    let concurrent = m.name.starts_with("20261103120000-") || activity;
+    if activity {
+        // Existing installations may have recorded the original, unsafe build.
+        // Run function DDL and concurrent index DDL as separate statements.
+        sqlx::raw_sql(sql).execute(&mut *db).await?;
+        if up {
+            let existing = sqlx::query_as::<_, (bool, String)>(
+                "SELECT indisvalid,pg_get_indexdef(indexrelid) FROM pg_index
+                 WHERE indexrelid=to_regclass('public.activity_events_task_lookup_idx')",
+            )
+            .fetch_optional(&mut *db)
+            .await?;
+            if existing.is_some_and(|(valid, definition)| {
+                !valid || !definition.contains("activity_task_entity_id")
+            }) {
+                sqlx::query("DROP INDEX CONCURRENTLY public.activity_events_task_lookup_idx")
+                    .execute(&mut *db)
+                    .await?;
+            }
+            sqlx::query(
+                "CREATE INDEX CONCURRENTLY IF NOT EXISTS activity_events_task_lookup_idx
+                 ON public.activity_events (public.activity_task_entity_id(entity_id),id)
+                 WHERE entity_type='task'",
+            )
+            .execute(&mut *db)
+            .await?;
+        }
+    } else if concurrent {
         for statement in sql.split(';').map(str::trim).filter(|s| !s.is_empty()) {
             if up {
                 let name = statement.split('"').nth(1).context("Missing index name")?;

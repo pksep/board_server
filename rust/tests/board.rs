@@ -48,9 +48,9 @@ async fn exercise(f: &TestDb) -> Result<()> {
             .lines()
             .filter(|s| s.starts_with("pending "))
             .count()
-            == 26
+            == 29
     );
-    ensure!(f.migrate("up")?.lines().count() == 26);
+    ensure!(f.migrate("up")?.lines().count() == 29);
     ensure!(f.migrate("up")?.is_empty());
     // An older installation may already have these columns from model synchronization.
     sqlx::query(
