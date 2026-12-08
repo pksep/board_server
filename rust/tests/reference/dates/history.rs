@@ -18,6 +18,11 @@ const REMOVE_ASSIGNEE: &str = "DELETE FROM task_assignees WHERE task_id=1 AND us
 reference_test!(concurrent_controller_transfers, SETUP, |t| {
     executor(t, 3).await?;
     member(t, 1).await?;
+    rules(
+        t,
+        json!({"assignee":{"canEditAttributes":false},"otherMember":{"canEditAttributes":false}}),
+    )
+    .await?;
     patch(t, OWNER, json!({"controllerIds":[1,3]}), 200).await?;
     let a = json!({"controllerIds":[1]});
     let b = json!({"controllerIds":[3]});

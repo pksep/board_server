@@ -327,6 +327,10 @@ pub async fn serve(
             get(browse::boards).post(crate::boards::create),
         )
         .route(
+            "/api/projects/{id}/archived-task-columns",
+            get(browse::archived_task_columns),
+        )
+        .route(
             "/api/projects/{id}/boards/reorder",
             patch(crate::boards::reorder),
         )

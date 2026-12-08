@@ -254,6 +254,29 @@ pub(crate) async fn board_columns(db: &mut PgConnection, id: i32) -> ApiResult<V
     Ok(rows.into_iter().map(dates).collect())
 }
 
+/// Only send column metadata. Cards, filters and paging use the existing archive list for each column.
+pub async fn archived_task_columns(
+    State(app): Db,
+    Extension(user): User,
+    Path(project): Path<i32>,
+) -> ApiResult<Json<Vec<Value>>> {
+    let mut tx = snapshot(&app).await?;
+    read_access(&mut tx, project, user.id).await?;
+    let columns = sqlx::query_scalar(
+        r#"SELECT jsonb_build_object('id',c.id,'title',c.title,'boardId',b.id,'boardTitle',b.title,
+                    'boardArchived',b."deletedAt" IS NOT NULL,'color',c.color,'status',c.status,'order',c."order")
+           FROM boards b JOIN board_columns c ON c.board_id=b.id AND c."deletedAt" IS NULL
+           WHERE b.project_id=$1 AND EXISTS (SELECT FROM tasks t WHERE t.column_id=c.id
+               AND (t."deletedAt" IS NOT NULL OR b."deletedAt" IS NOT NULL))
+           ORDER BY b."order",b.id,c."order",c.id"#,
+    )
+    .bind(project)
+    .fetch_all(&mut *tx)
+    .await?;
+    tx.commit().await?;
+    Ok(Json(columns))
+}
+
 pub async fn board(
     State(app): Db,
     Extension(user): User,
