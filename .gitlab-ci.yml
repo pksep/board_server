@@ -1,3 +1,4 @@
 include:
   - project: 'github-mirror/ci-templates'
+    ref: 'b75b7d56892e859b8cc9a781346b3ccda646156c'
     file: '/board-server.gitlab-ci.yml'
