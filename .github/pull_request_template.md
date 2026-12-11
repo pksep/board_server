@@ -1,3 +1,3 @@
 ## Что нового в ERP
 
-<!-- Кратко опишите видимый результат или оставьте поле пустым. Общий промпт: https://github.com/pksep/configs/blob/main/docs/erp-release-prompt.md -->
+<!-- Один пункт на каждое видимое сотруднику изменение. Если изменились только внутренние детали, оставьте раздел пустым. Промпт для автора и его ИИ: https://github.com/pksep/configs/blob/main/docs/erp-release-prompt.md -->
