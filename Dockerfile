@@ -17,6 +17,8 @@ RUN --mount=type=bind,source=env,target=/settings,readonly \
     elif [ "$ENV_FILE" = .production.env ]; then touch /board.env; else exit 1; fi
 
 FROM debian:bookworm-slim
+ARG ERP_GIT_REVISION
+LABEL org.opencontainers.image.source="https://github.com/pksep/board_server" org.opencontainers.image.revision="$ERP_GIT_REVISION"
 WORKDIR /app/board_server
 COPY --from=build /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/ca-certificates.crt
 COPY --from=build /usr/local/bin/board-server /usr/local/bin/board-server

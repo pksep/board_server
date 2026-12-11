@@ -1,0 +1,36 @@
+name: Сохранить описание для выпуска ERP
+on:
+  pull_request_target:
+    types: [closed]
+
+permissions:
+  pull-requests: write
+
+jobs:
+  record:
+    if: github.event.pull_request.merged == true
+    runs-on: ubuntu-latest
+    steps:
+      - name: Сохранить текст на момент слияния
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const pr = context.payload.pull_request;
+            const lines = (pr.body || '').split(/\r?\n/);
+            const start = lines.findIndex(line => /^## Что нового в ERP\s*$/.test(line));
+            const section = [];
+            if (start >= 0) {
+              for (const line of lines.slice(start + 1)) {
+                if (/^#{1,6}\s/.test(line)) break;
+                section.push(line);
+              }
+            }
+            const notes = section.join('\n').replace(/<!--[\s\S]*?-->/g, '').split('\n')
+              .map(line => line.replace(/^\s*[-*]\s+/, '').trim()).filter(Boolean);
+            const payload = Buffer.from(JSON.stringify({ merge: pr.merge_commit_sha, notes })).toString('base64');
+            const receipt = '<!-- erp-release-notes:v1 ' + payload + ' -->';
+            const params = { ...context.repo, issue_number: pr.number };
+            const comments = await github.paginate(github.rest.issues.listComments, params);
+            if (!comments.some(c => c.user.login === 'github-actions[bot]' && c.body?.startsWith('<!-- erp-release-notes:v1 '))) {
+              await github.rest.issues.createComment({ ...params, body: receipt + '\nОписание для выпуска ERP сохранено.' });
+            }
