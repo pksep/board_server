@@ -77,6 +77,30 @@ reference_test!(canonical_history_actor_and_snapshot, SETUP, |t| {
     }
     assert_eq!(counts(t, OUTSIDER).await?, json!({"total":0,"projects":{}}));
 });
+
+reference_test!(action_history_filters_before_pagination, SETUP, |t| {
+    seed(t).await?;
+    edit(t, OWNER, json!({"title":"Renamed task"})).await?;
+    let query = "?scope=all&history=true&limit=1&search=acta-1&erpActorIds=98300";
+    let first = feed(t, FIRST, query).await?;
+    assert_eq!(first["history"], true);
+    assert_eq!(items(&first).len(), 1);
+    assert_eq!(first["items"][0]["erpActorId"], "98300");
+    let cursor = first["nextCursor"].as_i64().unwrap();
+    let second = feed(t, FIRST, &format!("{query}&beforeId={cursor}")).await?;
+    assert_eq!(items(&second).len(), 1);
+    assert!(ids(&second)[0] < ids(&first)[0]);
+    assert_eq!(second["nextCursor"], Value::Null);
+
+    let title = feed(t, FIRST, "?scope=all&history=true&search=assigned").await?;
+    assert_eq!(items(&title).len(), 1);
+    assert!(items(&feed(t, OUTSIDER, query).await?).is_empty());
+    let wrong_actor = feed(t, FIRST, "?scope=all&history=true&erpActorIds=98302").await?;
+    assert!(items(&wrong_actor).is_empty());
+    let wrong_date = feed(t, FIRST, "?scope=all&history=true&through=2000-01-01T00:00:00Z").await?;
+    assert!(items(&wrong_date).is_empty());
+});
+
 reference_test!(outgoing_and_incoming_assignees, SETUP, |t| {
     seed(t).await?;
     edit(t, OWNER, json!({"assigneeIds":[3]})).await?;
