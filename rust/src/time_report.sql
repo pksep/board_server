@@ -6,8 +6,8 @@ WITH page AS MATERIALIZED (
     LEFT JOIN tasks t ON t.id=e.task_id LEFT JOIN board_columns c ON c.id=t.column_id
     LEFT JOIN boards b ON b.id=c.board_id LEFT JOIN projects p ON p.id=b.project_id
     WHERE (e.task_id IS NULL)=$6 AND e."createdAt">=$2::text::timestamptz AND e."createdAt"<$3::text::timestamptz
-      AND ($4::bigint IS NULL OR e.id<$4) AND ($6 OR (p."deletedAt" IS NULL AND (p.created_by_id=$1 OR
-        EXISTS(SELECT FROM project_members m WHERE m.project_id=p.id AND m.user_id=$1))))
+      AND ($4::bigint IS NULL OR e.id<$4)
+      AND ($6 OR p.created_by_id=$1 OR EXISTS(SELECT FROM project_members m WHERE m.project_id=p.id AND m.user_id=$1))
     ORDER BY e.id DESC LIMIT $5
 ), totals AS (
     SELECT e.task_id,sum(e.duration_minutes) AS total FROM task_time_entries e

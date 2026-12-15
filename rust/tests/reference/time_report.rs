@@ -137,10 +137,17 @@ reference_test!(archiving_task_retains_time, SETUP, |t| {
     );
     t.sql(r#"UPDATE tasks SET "deletedAt"=null"#).await?;
 });
-reference_test!(archived_project_hides_history, SETUP, |t| {
-    t.sql(r#"UPDATE projects SET "deletedAt"=now()"#).await?;
-    assert_eq!(page(t, OWNER, REPORT, PERIOD).await?["items"], json!([]));
-    t.sql(r#"UPDATE projects SET "deletedAt"=null"#).await?;
+reference_test!(archived_project_retains_history_for_members, SETUP, |t| {
+    let before = page(t, OWNER, REPORT, PERIOD).await?;
+    assert_eq!(minutes(&before), [40, 20]);
+    assert_eq!(page(t, MEMBER, REPORT, PERIOD).await?, before);
+
+    t.request(Some(OWNER), Method::DELETE, "/projects/1", None, 200)
+        .await?;
+
+    assert_eq!(page(t, OWNER, REPORT, PERIOD).await?, before);
+    assert_eq!(page(t, MEMBER, REPORT, PERIOD).await?, before);
+    assert_eq!(page(t, OUTSIDER, REPORT, PERIOD).await?["items"], json!([]));
 });
 reference_test!(empty_history_page_retains_total, SETUP, |t| {
     let first = page(t, OWNER, HISTORY, "limit=1").await?;
