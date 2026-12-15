@@ -8,6 +8,7 @@ use axum::{
     extract::{Query, State},
     http::StatusCode,
 };
+use chrono::{DateTime, Utc};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use sqlx::{PgConnection, PgPool};
@@ -28,6 +29,11 @@ pub struct Feed {
     before_id: Option<i32>,
     after_id: Option<i32>,
     limit: Option<i32>,
+    history: Option<bool>,
+    search: Option<String>,
+    from: Option<String>,
+    through: Option<String>,
+    erp_actor_ids: Option<String>,
 }
 
 pub async fn feed(
@@ -37,17 +43,40 @@ pub async fn feed(
 ) -> ApiResult<Json<Value>> {
     let scope = q.scope.as_deref().unwrap_or("mine");
     let size = q.limit.unwrap_or(50);
+    let history = q.history.unwrap_or(false);
+    let search = q.search.as_deref().map(str::trim).filter(|s| !s.is_empty());
     if !matches!(scope, "all" | "mine" | "notifications")
         || !(1..=100).contains(&size)
         || q.before_id.is_some_and(|i| i < 1)
         || q.after_id.is_some_and(|i| i < 0)
         || (q.before_id.is_some() && q.after_id.is_some())
+        || (history && (scope != "all" || q.after_id.is_some()))
+        || search.is_some_and(|s| s.chars().count() > 200)
     {
         return Err(ApiError(
             StatusCode::BAD_REQUEST,
             "Некорректная страница истории",
         ));
     }
+    let invalid_filter = || ApiError(StatusCode::BAD_REQUEST, "Некорректный фильтр истории");
+    let parse_date = |date: Option<&str>| {
+        date.map(|value| {
+            DateTime::parse_from_rfc3339(value)
+                .map(|date| date.with_timezone(&Utc).to_rfc3339())
+                .map_err(|_| invalid_filter())
+        }).transpose()
+    };
+    let from = parse_date(q.from.as_deref())?;
+    let through = parse_date(q.through.as_deref())?;
+    let actor_ids = q.erp_actor_ids.as_deref().map(|ids| {
+        ids.split(',').map(|value| {
+            value.parse::<i32>().ok().filter(|id| *id > 0)
+                .map(|id| id.to_string()).ok_or_else(invalid_filter)
+        }).collect::<Result<Vec<_>, _>>()
+    }).transpose()?;
+    let pattern = search.map(|s| {
+        format!("%{}%", s.replace('\\', "\\\\").replace('%', "\\%").replace('_', "\\_"))
+    });
     let mut prefs = json!({});
     if scope == "notifications" {
         let erp: Option<String> = sqlx::query_scalar("SELECT erp_id FROM users WHERE id=$1")
@@ -69,7 +98,19 @@ pub async fn feed(
             ));
         }
     }
-    let order = if q.after_id.is_some() { "ASC" } else { "DESC" };
+    let order = if history {
+        r#"e."createdAt" DESC, e.id DESC"#
+    } else if q.after_id.is_some() {
+        "e.id ASC"
+    } else {
+        "e.id DESC"
+    };
+    let before = if history {
+        format!(r#"($4::int IS NULL OR (e."createdAt", e.id) <
+            (SELECT e."createdAt", e.id {SOURCE} WHERE e.id=$4))"#)
+    } else {
+        "($4::int IS NULL OR e.id<$4)".to_owned()
+    };
     let sql = format!(
         r#"{ACCESS} SELECT jsonb_build_object('id',e.id,'projectId',e.project_id,'entityId',e.entity_id,'entityType',e.entity_type,
         'actionType',e.action_type,'actorUserId',e.actor_user_id,'changes',e.changes,'createdAt',e."createdAt",'readAt',r.read_at,
@@ -78,10 +119,21 @@ pub async fn feed(
         'actor',CASE WHEN u.id IS NOT NULL THEN jsonb_build_object('id',u.id,'login',u.login,'initial',u.initial,'image',u.image) END,
         'taskId',t.id,'taskProjectId',dest.id,'taskTitle',coalesce(e.metadata->>'activityTaskTitle',t.title),
         'taskNumber',coalesce((e.metadata->>'activityTaskNumber')::int,t.task_number),'projectPrefix',coalesce(e.metadata->>'activityProjectPrefix',p.prefix))
-        {SOURCE} LEFT JOIN users u ON u.id=e.actor_user_id WHERE ($2<>'mine' OR r.history_visible) AND
+        || CASE WHEN $11::boolean THEN jsonb_build_object('erpActorId',u.erp_id) ELSE jsonb_build_object() END
+        {SOURCE} LEFT JOIN users u ON u.id=e.actor_user_id
+        JOIN projects current_project ON current_project.id=dest.id
+        WHERE ($2<>'mine' OR r.history_visible) AND
         ($2<>'notifications' OR (r.user_id=$1 AND r.notification_kind IS NOT NULL AND ($3::jsonb->>r.notification_kind)::timestamptz
             <=coalesce((e.metadata->>'commentCreatedAt')::timestamptz,e."createdAt")))
-        AND ($4::int IS NULL OR e.id<$4) AND ($5::int IS NULL OR e.id>$5) ORDER BY e.id {order} LIMIT $6"#
+        AND {before} AND ($5::int IS NULL OR e.id>$5)
+        AND ($7::text IS NULL OR e."createdAt">=$7::timestamptz)
+        AND ($8::text IS NULL OR e."createdAt"<=$8::timestamptz)
+        AND ($9::text[] IS NULL OR u.erp_id=ANY($9))
+        AND ($10::text IS NULL OR t.title ILIKE $10 OR e.metadata->>'activityTaskTitle' ILIKE $10
+             OR concat(current_project.prefix,'-',t.task_number) ILIKE $10
+             OR concat(e.metadata->>'activityProjectPrefix','-',e.metadata->>'activityTaskNumber') ILIKE $10
+             OR t.task_number::text ILIKE $10)
+        ORDER BY {order} LIMIT $6"#
     );
     let mut tx = crate::browse::snapshot(&app).await?;
     let projects: Vec<i32> =
@@ -93,6 +145,9 @@ pub async fn feed(
     if projects.is_empty() {
         tx.commit().await?;
         let mut result = json!({"items":[],"nextCursor":null,"accessibleProjectIds":[]});
+        if history {
+            result["history"] = json!(true);
+        }
         if scope == "notifications" {
             result["notificationSince"] = prefs;
         }
@@ -105,6 +160,11 @@ pub async fn feed(
         .bind(q.before_id)
         .bind(q.after_id)
         .bind(size + 1)
+        .bind(from)
+        .bind(through)
+        .bind(actor_ids)
+        .bind(pattern)
+        .bind(history)
         .fetch_all(&mut *tx)
         .await?;
     tx.commit().await?;
@@ -116,6 +176,9 @@ pub async fn feed(
         None
     };
     let mut result = json!({"items":rows.into_iter().map(dates).collect::<Vec<_>>(),"nextCursor":cursor,"accessibleProjectIds":projects});
+    if history {
+        result["history"] = json!(true);
+    }
     if scope == "notifications" {
         result["notificationSince"] = prefs;
     }
