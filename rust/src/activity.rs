@@ -64,18 +64,34 @@ pub async fn feed(
             DateTime::parse_from_rfc3339(value)
                 .map(|date| date.with_timezone(&Utc).to_rfc3339())
                 .map_err(|_| invalid_filter())
-        }).transpose()
+        })
+        .transpose()
     };
     let from = parse_date(q.from.as_deref())?;
     let through = parse_date(q.through.as_deref())?;
-    let actor_ids = q.erp_actor_ids.as_deref().map(|ids| {
-        ids.split(',').map(|value| {
-            value.parse::<i32>().ok().filter(|id| *id > 0)
-                .map(|id| id.to_string()).ok_or_else(invalid_filter)
-        }).collect::<Result<Vec<_>, _>>()
-    }).transpose()?;
+    let actor_ids = q
+        .erp_actor_ids
+        .as_deref()
+        .map(|ids| {
+            ids.split(',')
+                .map(|value| {
+                    value
+                        .parse::<i32>()
+                        .ok()
+                        .filter(|id| *id > 0)
+                        .map(|id| id.to_string())
+                        .ok_or_else(invalid_filter)
+                })
+                .collect::<Result<Vec<_>, _>>()
+        })
+        .transpose()?;
     let pattern = search.map(|s| {
-        format!("%{}%", s.replace('\\', "\\\\").replace('%', "\\%").replace('_', "\\_"))
+        format!(
+            "%{}%",
+            s.replace('\\', "\\\\")
+                .replace('%', "\\%")
+                .replace('_', "\\_")
+        )
     });
     let mut prefs = json!({});
     if scope == "notifications" {
@@ -106,8 +122,10 @@ pub async fn feed(
         "e.id DESC"
     };
     let before = if history {
-        format!(r#"($4::int IS NULL OR (e."createdAt", e.id) <
-            (SELECT e."createdAt", e.id {SOURCE} WHERE e.id=$4))"#)
+        format!(
+            r#"($4::int IS NULL OR (e."createdAt", e.id) <
+            (SELECT e."createdAt", e.id {SOURCE} WHERE e.id=$4))"#
+        )
     } else {
         "($4::int IS NULL OR e.id<$4)".to_owned()
     };
