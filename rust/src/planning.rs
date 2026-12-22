@@ -203,12 +203,15 @@ async fn query_work(db: &PgPool, work: Work) -> Result<WorkRead, sqlx::Error> {
     let rows=sqlx::query_scalar(r#"SELECT jsonb_build_object('taskId',t.id,'title',t.title,'timeNormMinutes',coalesce(t.time_norm_minutes,0),
         'dueDate',t.due_date,'startDate',t.start_date,'startDateRevision',t.start_date_revision) FROM tasks t
         JOIN board_columns c ON c.id=t.column_id JOIN boards b ON b.id=c.board_id JOIN projects p ON p.id=b.project_id
-        JOIN users u ON u.erp_id=$1 AND u.ban=false WHERE t."deletedAt" IS NULL AND c."deletedAt" IS NULL AND b."deletedAt" IS NULL AND p."deletedAt" IS NULL
+        JOIN users u ON u.erp_id=$1 AND u.ban=false
+        CROSS JOIN LATERAL (SELECT $4 OR t.id=ANY($5::bigint[]) AS from_executor_list) request
+        WHERE t."deletedAt" IS NULL AND c."deletedAt" IS NULL AND b."deletedAt" IS NULL AND p."deletedAt" IS NULL
         AND EXISTS(SELECT FROM project_members WHERE project_id=p.id AND user_id=u.id)
         AND EXISTS(SELECT FROM task_assignees WHERE task_id=t.id AND user_id=u.id)
-        AND ($4 OR t.id=ANY($5::bigint[]) OR (t.time_norm_minutes>0 AND CASE
+        AND (request.from_executor_list OR t.time_norm_minutes>0)
+        AND CASE
             WHEN p.show_in_production AND cardinality(p.production_in_progress_column_ids)>0 THEN c.id=ANY(p.production_in_progress_column_ids)
-            ELSE c.status IS NOT DISTINCT FROM 'in_progress' END))
+            ELSE request.from_executor_list OR c.status IS NOT DISTINCT FROM 'in_progress' END
         AND ($2 OR t.id=ANY($3)) ORDER BY t.id"#)
         .bind(work.resource_id.to_string()).bind(work.include_assigned.unwrap_or(false)).bind(&work.task_ids)
         .bind(all).bind(listed).fetch_all(&mut *tx).await?;

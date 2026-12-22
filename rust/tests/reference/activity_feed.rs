@@ -97,7 +97,12 @@ reference_test!(action_history_filters_before_pagination, SETUP, |t| {
     assert!(items(&feed(t, OUTSIDER, query).await?).is_empty());
     let wrong_actor = feed(t, FIRST, "?scope=all&history=true&erpActorIds=98302").await?;
     assert!(items(&wrong_actor).is_empty());
-    let wrong_date = feed(t, FIRST, "?scope=all&history=true&through=2000-01-01T00:00:00Z").await?;
+    let wrong_date = feed(
+        t,
+        FIRST,
+        "?scope=all&history=true&through=2000-01-01T00:00:00Z",
+    )
+    .await?;
     assert!(items(&wrong_date).is_empty());
 });
 

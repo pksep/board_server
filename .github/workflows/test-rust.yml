@@ -59,7 +59,7 @@ jobs:
         run: |
           set -euo pipefail
           cargo +1.97.1 test --locked -j 2 -- --list | sed -n 's/: test$//p' | LC_ALL=C sort > "$RUNNER_TEMP/board-native-tests"
-          awk -F '\t' 'NR > 2 { if (NF != 4 || seen[$4]++ || cases[$1, $2]++) exit 1; print $4 } END { if (NR != 560) exit 1 }' rust/tests/reference/cases.tsv | LC_ALL=C sort > "$RUNNER_TEMP/board-reference-tests"
+          awk -F '\t' 'NR > 2 { if (NF != 4 || seen[$4]++ || cases[$1, $2]++) exit 1; print $4 } END { if (NR != 561) exit 1 }' rust/tests/reference/cases.tsv | LC_ALL=C sort > "$RUNNER_TEMP/board-reference-tests"
           missing=$(LC_ALL=C comm -23 "$RUNNER_TEMP/board-reference-tests" "$RUNNER_TEMP/board-native-tests")
           if [[ -n "$missing" ]]; then echo "$missing"; exit 1; fi
       - run: cargo +1.97.1 test --locked --no-fail-fast -j 2 -- --include-ignored --test-threads=1

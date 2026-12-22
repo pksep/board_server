@@ -22,6 +22,11 @@ db_case!(empty_access_does_not_read_locked_history, SETUP, |db| {
             user(4),
             Query(Feed {
                 scope: Some("all".into()),
+                history: None,
+                search: None,
+                from: None,
+                through: None,
+                erp_actor_ids: None,
                 before_id: None,
                 after_id: None,
                 limit: Some(20),
@@ -119,6 +124,11 @@ async fn mine(app: &App, after: Option<i32>) -> Result<Vec<i32>> {
         user(2),
         Query(Feed {
             scope: None,
+            history: None,
+            search: None,
+            from: None,
+            through: None,
+            erp_actor_ids: None,
             limit: Some(20),
             before_id: None,
             after_id: after,

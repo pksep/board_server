@@ -144,7 +144,18 @@ reference_test!(automatic_work_discovery, SETUP, |t| {
 reference_test!(selected_columns_apply_to_all_production_views, SETUP, |t| {
     let erp = 975001;
     prepare(t, erp).await?;
-    t.sql("UPDATE tasks SET time_norm_minutes=CASE id WHEN 1 THEN 30 WHEN 2 THEN 90 END; UPDATE projects SET show_in_production=true,production_in_progress_column_ids=ARRAY[1]").await?;
+    t.sql("UPDATE tasks SET time_norm_minutes=CASE id WHEN 1 THEN 30 WHEN 2 THEN 90 END")
+        .await?;
+    let project = t
+        .request(
+            OWNER,
+            Method::PUT,
+            "/projects/1",
+            Some(&json!({"id":1,"showInProduction":true,"productionInProgressColumnIds":[1]})),
+            200,
+        )
+        .await?;
+    assert_eq!(project["productionInProgressColumnIds"], json!([1]));
     assert_eq!(fields(&queue(t, erp).await?, "taskId"), [json!(1)]);
     assert!(
         resources(t)
@@ -153,12 +164,12 @@ reference_test!(selected_columns_apply_to_all_production_views, SETUP, |t| {
             .unwrap()
             .contains(&json!(erp))
     );
-    let p = executor(t, OWNER, erp, "").await?;
-    for (id, status, is_work) in [(1, "queued", true), (2, "in_progress", false)] {
-        let r = item(&p, id);
-        assert_eq!(r["columnStatus"], status);
-        assert_eq!(r["isProductionInProgress"], is_work);
-    }
+    let p = executor(t, OWNER, erp, "limit=1").await?;
+    assert_eq!(task_ids(&p), [1]);
+    assert_eq!(p["total"], 1);
+    assert_eq!(p["hasMore"], false);
+    assert_eq!(item(&p, 1)["columnStatus"], "queued");
+    assert_eq!(item(&p, 1)["isProductionInProgress"], true);
     assert_eq!(
         fields(
             &standard(t, &erp.to_string(), "onlyProductionProjects=true").await?,
@@ -168,6 +179,8 @@ reference_test!(selected_columns_apply_to_all_production_views, SETUP, |t| {
     );
     t.sql("UPDATE projects SET production_in_progress_column_ids=ARRAY[3]")
         .await?;
+    assert!(task_ids(&executor(t, OWNER, erp, "").await?).is_empty());
+    assert_eq!(task_ids(&page(t, "scope=assigned").await?), [1]);
     assert_eq!(queue(t, erp).await?, json!([]));
     assert!(
         !resources(t)
@@ -179,7 +192,54 @@ reference_test!(selected_columns_apply_to_all_production_views, SETUP, |t| {
     t.sql("UPDATE projects SET production_in_progress_column_ids='{}'")
         .await?;
     assert_eq!(fields(&queue(t, erp).await?, "taskId"), [json!(2)]);
+    let p = executor(t, OWNER, erp, "").await?;
+    assert_eq!(task_ids(&p), [1, 2]);
+    assert_eq!(item(&p, 1)["isProductionInProgress"], false);
+    assert_eq!(item(&p, 2)["isProductionInProgress"], true);
 });
+reference_test!(
+    executor_column_selection_follows_moves_across_boards,
+    SETUP,
+    |t| {
+        let erp = 975002;
+        prepare(t, erp).await?;
+        t.sql(
+            r#"INSERT INTO boards(title,project_id,"createdAt","updatedAt") VALUES('Second',1,now(),now());
+               INSERT INTO board_columns(board_id,title,status,"createdAt","updatedAt")
+                   VALUES(2,'in_progress','in_progress',now(),now());
+               INSERT INTO task_assignees(task_id,user_id,"createdAt","updatedAt") VALUES(3,2,now(),now());
+               UPDATE tasks SET column_id=4 WHERE id=3;
+               UPDATE tasks SET time_norm_minutes=60 WHERE id=2;
+               UPDATE projects SET show_in_production=true,production_in_progress_column_ids=ARRAY[1,4]"#,
+        )
+        .await?;
+
+        let p = executor(t, OWNER, erp, "limit=1&offset=1").await?;
+        assert_eq!(task_ids(&p), [3]);
+        assert_eq!(p["total"], 2);
+        assert_eq!(p["hasMore"], false);
+        // Full and saved queues must respect the column filter even for zero-minute tasks.
+        for list in [json!("all"), json!([1, 2, 3])] {
+            let request = json!({
+                "resourceId": erp,
+                "taskIds": [],
+                "includeAssigned": true,
+                "executorList": list
+            });
+            let response = t.rpc("board.production-planning.read", &request).await?;
+            assert_eq!(fields(&response["items"], "taskId"), [json!(1), json!(3)]);
+        }
+        assert_eq!(queue(t, erp).await?, json!([]));
+
+        t.sql("UPDATE tasks SET column_id=3 WHERE id=1; UPDATE tasks SET column_id=1 WHERE id=2")
+            .await?;
+        assert_eq!(task_ids(&executor(t, OWNER, erp, "").await?), [2, 3]);
+        assert_eq!(fields(&queue(t, erp).await?, "taskId"), [json!(2)]);
+        t.sql("UPDATE projects SET show_in_production=false")
+            .await?;
+        assert_eq!(task_ids(&executor(t, OWNER, erp, "").await?), [1, 2, 3]);
+    }
+);
 reference_test!(explicit_start_revision_only, SETUP, |t| {
     let erp = 980001;
     prepare(t, erp).await?;
