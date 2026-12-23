@@ -33,6 +33,42 @@ fn assignment_loops(plan: &Value) -> u64 {
         .fold(own, u64::max)
 }
 const SETUP: &str = include_str!("../../tests/reference/gantt.sql");
+db_case!(executor_workload_uses_active_queue_columns, SETUP, |db| {
+    sqlx::raw_sql(
+        r#"
+        UPDATE users SET erp_id='12' WHERE id=2;
+        INSERT INTO project_members(project_id,user_id,"createdAt","updatedAt")
+        VALUES(1,2,now(),now());
+    "#,
+    )
+    .execute(db)
+    .await?;
+    let workload_ids = async || -> anyhow::Result<Vec<i64>> {
+        let query = concat!(
+            "WITH input(viewer,executor,assigned,column_ids,statuses,search_term,sort_by,descending,",
+            "page_limit,page_offset,with_options,ids_only,project_ids,assignee_ids) AS NOT MATERIALIZED (",
+            "VALUES (1::int,'12'::text,true,ARRAY[]::int[],ARRAY[]::text[],'','dueDate',false,",
+            "50::bigint,0::bigint,false,false,ARRAY[]::int[],ARRAY[]::int[])), ",
+            include_str!("../personal.sql")
+        );
+        let result: Value = sqlx::query_scalar(query).fetch_one(db).await?;
+        let mut ids = result["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|item| item["isProductionInProgress"] == true)
+            .map(|item| item["task"]["id"].as_i64().unwrap())
+            .collect::<Vec<_>>();
+        ids.sort_unstable();
+        Ok(ids)
+    };
+    assert_eq!(workload_ids().await?, [1, 2]);
+    sqlx::query(
+        "UPDATE projects SET show_in_production=true, production_in_progress_column_ids=ARRAY[2] WHERE id=1"
+    ).execute(db).await?;
+    assert_eq!(workload_ids().await?, [2]);
+});
+
 db_case!(default_personal_pages_match_filtered_pages, SETUP, |db| {
     let app = App::isolated(db, Auth::isolated(None, None, "test")).await?;
     for scope in ["created", "assigned"] {

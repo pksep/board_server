@@ -68,7 +68,7 @@ source AS (
             WHERE s.parent_task_id IS NULL AND child.parent_task_id=s.id AND child."deletedAt" IS NULL
             AND (p.created_by_id=input.viewer OR EXISTS(SELECT FROM project_members m WHERE m.project_id=p.id AND m.user_id=input.viewer))))
         || CASE WHEN input.executor IS NOT NULL THEN jsonb_build_object('attributesOwnerOnly',s.attributes_owner_only,
-            'isProductionInProgress',coalesce(s.selected_for_production,s.status IS NOT DISTINCT FROM 'in_progress'),
+            'isProductionInProgress',coalesce(s.selected_for_production,s.status IN ('queued','in_progress'),false),
             'canReadTask',s.can_read,'displayContext',jsonb_build_object('projectTitle',s.project_title,'boardId',s.board_id,'boardTitle',s.board_title,
             'columnTitle',s.column_title,'taskAttributeDefinitions',s.task_attribute_definitions,'users',coalesce((
                 SELECT jsonb_agg(jsonb_build_object('id',u.id,'login',u.login,'initial',u.initial,'image',u.image) ORDER BY u.id)

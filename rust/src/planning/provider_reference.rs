@@ -90,6 +90,113 @@ async fn includes_zero_minute_tasks_only_when_executor_list_requested() {
 }
 
 db_case!(
+    personal_dates_leave_card_and_other_assignees_unchanged,
+    include_str!("../../tests/reference/gantt.sql"),
+    |db| {
+        sqlx::query("UPDATE users SET erp_id=(id+10)::text WHERE id IN (1,2)")
+            .execute(db)
+            .await?;
+        for (resource_id, start) in [(11, "2026-10-01T06:00:00Z"), (12, "2026-10-01T08:00:00Z")] {
+            assert!(
+                apply_dates(
+                    db,
+                    json!({
+                        "resourceId":resource_id,"version":"2",
+                        "tasks":[{"taskId":1,"startTime":start}]
+                    })
+                )
+                .await
+                .is_ok()
+            );
+        }
+        assert!(
+            apply_dates(db, json!({"resourceId":12,"version":"1","tasks":[]}))
+                .await
+                .is_ok()
+        );
+        let starts = || {
+            sqlx::query_scalar::<_, Option<i64>>(
+                "SELECT extract(epoch FROM production_start_date)::bigint FROM task_assignees
+             WHERE task_id=1 ORDER BY user_id",
+            )
+            .fetch_all(db)
+        };
+        assert_eq!(
+            starts().await?,
+            [
+                crate::time::parse_date("2026-10-01T06:00:00Z").map(|date| date.timestamp()),
+                crate::time::parse_date("2026-10-01T08:00:00Z").map(|date| date.timestamp()),
+            ]
+        );
+        assert!(
+            apply_dates(db, json!({"resourceId":11,"version":"3","tasks":[]}))
+                .await
+                .is_ok()
+        );
+        assert_eq!(
+            starts().await?,
+            [
+                None,
+                crate::time::parse_date("2026-10-01T08:00:00Z").map(|date| date.timestamp()),
+            ]
+        );
+        assert!(
+            sqlx::query_scalar::<_, bool>(
+                "SELECT start_date='2026-10-01'::timestamptz AND due_date='2026-10-04'::timestamptz
+             FROM tasks WHERE id=1"
+            )
+            .fetch_one(db)
+            .await?
+        );
+    }
+);
+
+db_case!(
+    includes_queued_task_when_its_norm_becomes_positive,
+    include_str!("../../tests/reference/gantt.sql"),
+    |db| {
+        sqlx::raw_sql(
+            r#"
+            UPDATE users SET erp_id='12' WHERE id=2;
+            INSERT INTO project_members(project_id,user_id,"createdAt","updatedAt")
+            VALUES(1,2,now(),now());
+            UPDATE tasks SET time_norm_minutes=NULL WHERE id=1;
+        "#,
+        )
+        .execute(db)
+        .await?;
+
+        let assigned = json!({"resourceId":12,"taskIds":[],"includeAssigned":true});
+        assert!(crate::resource_ids(db).await?.is_empty());
+        assert_eq!(read(db, assigned.clone()).await?["items"], json!([]));
+
+        sqlx::query("UPDATE tasks SET time_norm_minutes=120 WHERE id=1")
+            .execute(db)
+            .await?;
+        assert_eq!(crate::resource_ids(db).await?, vec![12]);
+        let works = read(db, assigned.clone()).await?;
+        assert_eq!(works["items"].as_array().unwrap().len(), 1);
+        assert_eq!(works["items"][0]["taskId"], 1);
+        assert_eq!(works["items"][0]["timeNormMinutes"], 120);
+        let planned = read(db, json!({"resourceId":12,"taskIds":[1]})).await?;
+        assert_eq!(planned["items"], works["items"]);
+
+        sqlx::query("UPDATE tasks SET column_id=3 WHERE id=1")
+            .execute(db)
+            .await?;
+        assert!(crate::resource_ids(db).await?.is_empty());
+        assert_eq!(read(db, assigned.clone()).await?["items"], json!([]));
+
+        sqlx::raw_sql(r#"
+            UPDATE tasks SET column_id=1 WHERE id=1;
+            UPDATE projects SET show_in_production=true, production_in_progress_column_ids=ARRAY[2] WHERE id=1;
+        "#).execute(db).await?;
+        assert!(crate::resource_ids(db).await?.is_empty());
+        assert_eq!(read(db, assigned).await?["items"], json!([]));
+    }
+);
+
+db_case!(
     executor_list_preserves_assignment_and_explicit_selection,
     include_str!("../../tests/reference/gantt.sql"),
     |db| {
