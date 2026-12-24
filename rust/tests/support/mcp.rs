@@ -76,7 +76,7 @@ pub async fn check(f: &TestDb, http: &Client, base: &str) -> Result<()> {
         .iter()
         .filter_map(|v| v["name"].as_str())
         .collect();
-    assert_eq!(remaining.len(), 44);
+    assert_eq!(remaining.len(), 45);
     macro_rules! call {
         ($n:expr,$a:expr) => {{
             remaining.remove($n);
@@ -158,6 +158,24 @@ pub async fn check(f: &TestDb, http: &Client, base: &str) -> Result<()> {
     call!(
         "subtasks_create",
         json!({"parentTaskId":t,"parentTaskTitle":"Task","title":"Nested"})
+    );
+    let lookup = call!("tasks_by_number_list", json!({"number":"mcp-1"}));
+    let rows = lookup["items"].as_array().context("task lookup")?;
+    ensure!(rows.len() == 1 && lookup["hasMore"] == false);
+    ensure!(rows[0]["id"] == t && rows[0]["taskCode"] == "MCP-1");
+    ensure!(rows[0]["boardId"] == b && rows[0]["columnId"] == c);
+    ensure!(rows[0]["projectId"] == p && rows[0]["createdByMe"] == true);
+    let nested = call!("tasks_by_number_list", json!({"number":"MCP-2"}));
+    ensure!(nested["items"][0]["parentTaskId"] == t);
+    let missing = call!("tasks_by_number_list", json!({"number":"MCP-2147483647"}));
+    ensure!(missing == json!({"items":[],"hasMore":false}));
+    let numeric = call!("tasks_by_number_list", json!({"number":"1"}));
+    ensure!(
+        numeric["items"]
+            .as_array()
+            .context("numeric task lookup")?
+            .iter()
+            .any(|item| item["id"] == t)
     );
     sqlx::query("UPDATE projects SET task_attribute_definitions=$2 WHERE id=$1")
         .bind(p.as_i64().unwrap() as i32)

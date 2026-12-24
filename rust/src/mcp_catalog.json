@@ -807,8 +807,36 @@
       }
     },
     {
+      "name": "tasks_by_number_list",
+      "description": "Найти задачу или подзадачу по видимому номеру, например TEST-1108 или 1108, во всех доступных активных проектах. Передавай префикс, если он известен. Возвращает до 20 совпадений с проектом, доской и колонкой. При нескольких совпадениях уточни проект. Для подробностей используй id найденной карточки в tasks_get.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "number": {
+            "type": "string",
+            "pattern": "^([A-Za-z]{3,10}-)?[1-9][0-9]{0,9}$",
+            "description": "Номер карточки с префиксом проекта или без него, например TEST-1108 или 1108"
+          }
+        },
+        "required": [
+          "number"
+        ],
+        "$schema": "http://json-schema.org/draft-07/schema#"
+      },
+      "annotations": {
+        "title": "Поиск задачи по номеру",
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      },
+      "execution": {
+        "taskSupport": "forbidden"
+      }
+    },
+    {
       "name": "tasks_get",
-      "description": "Получить задачу или подзадачу по ID",
+      "description": "Получить задачу или подзадачу по внутреннему ID из ссылки или найденной карточки. Видимый номер задачи сначала разреши через tasks_by_number_list.",
       "inputSchema": {
         "type": "object",
         "properties": {

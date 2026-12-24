@@ -288,6 +288,15 @@ impl Tools<'_> {
             "board_tasks_list" => self.get(format!("boards/{b}/tasks")).await,
             "columns_get" => self.column(id(c)?).await,
             "column_tasks_list" => self.get(format!("columns/{c}/tasks")).await,
+            "tasks_by_number_list" => {
+                let code = a["number"].as_str().ok_or(INVALID)?;
+                let (prefix, digits) = match code.rsplit_once('-') {
+                    Some((prefix, digits)) => (Some(prefix), digits),
+                    None => (None, code),
+                };
+                let number = digits.parse::<i32>().map_err(|_| INVALID)?;
+                crate::tasks::by_number(&self.app.db, self.actor.session.id, number, prefix).await
+            }
             "tasks_get" => self.get(format!("tasks/{t}")).await,
             "task_subtasks_list" => self.get(format!("tasks/{t}/subtasks")).await,
             "task_history_list" | "task_time_entries_list" => {
