@@ -112,6 +112,27 @@ pub async fn task(
     Ok(Json(card))
 }
 
+/// Resolve a displayed number in the caller's active projects, including subtasks.
+/// A bare number may match several projects. Never use it as the primary key.
+pub(crate) async fn by_number(
+    db: &sqlx::PgPool,
+    user: i32,
+    number: i32,
+    prefix: Option<&str>,
+) -> ApiResult<Value> {
+    const LIMIT: usize = 20;
+    let mut items = sqlx::query_scalar::<_, Value>(include_str!("tasks_by_number.sql"))
+        .bind(user)
+        .bind(number)
+        .bind(prefix.map(str::to_ascii_uppercase))
+        .bind((LIMIT + 1) as i32)
+        .fetch_all(db)
+        .await?;
+    let more = items.len() > LIMIT;
+    items.truncate(LIMIT);
+    Ok(json!({"items":items,"hasMore":more}))
+}
+
 pub async fn board_tasks(
     State(app): Db,
     Extension(user): User,

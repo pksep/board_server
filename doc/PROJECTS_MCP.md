@@ -45,7 +45,8 @@ Scopes относятся ко всему дереву проекта:
 
 Задачи:
 
-- `board_tasks_list`, `column_tasks_list`, `tasks_get`;
+- `board_tasks_list`, `column_tasks_list`, `tasks_get`
+- `tasks_by_number_list` ищет задачи и подзадачи по видимому номеру `TEST-1108` или `1108` в доступных активных проектах. Возвращает до 20 совпадений с проектом, доской и колонкой. Если `hasMore` равен `true` или совпадений несколько, уточните префикс проекта. Для чтения карточки передайте в `tasks_get` поле `id` найденной задачи.
 - `tasks_create`, `tasks_update`, `tasks_move`, `tasks_delete`;
 - `task_subtasks_list`, `subtasks_create`;
 - `task_comments_list`, `task_comments_create`.

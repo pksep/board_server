@@ -204,7 +204,8 @@ db_case!(typed_tools_list_and_calls, SETUP, |db| {
         .iter()
         .map(|t| t["name"].as_str().unwrap())
         .collect::<Vec<_>>();
-    let mut expected="board_columns_list board_tasks_list boards_create boards_delete boards_get boards_reorder boards_update column_tasks_list columns_create columns_delete columns_get columns_reorder columns_update project_boards_list project_members_list project_members_update project_tags_list project_tags_create project_tags_delete project_tags_update projects_create projects_delete projects_favorite_set projects_get projects_list projects_reorder projects_update subtasks_create task_comments_create task_comments_list task_history_list tasks_personal_list task_attributes_get task_attributes_update task_time_entries_list task_time_entries_create task_time_report_get task_subtasks_list tasks_create tasks_delete tasks_get tasks_move tasks_update users_list".split_whitespace().collect::<Vec<_>>();
+    let mut expected="board_columns_list board_tasks_list boards_create boards_delete boards_get boards_reorder boards_update column_tasks_list columns_create columns_delete columns_get columns_reorder columns_update project_boards_list project_members_list project_members_update project_tags_list project_tags_create project_tags_delete project_tags_update projects_create projects_delete projects_favorite_set projects_get projects_list projects_reorder projects_update subtasks_create task_comments_create task_comments_list task_history_list tasks_personal_list task_attributes_get task_attributes_update task_time_entries_list task_time_entries_create task_time_report_get task_subtasks_list tasks_create tasks_delete tasks_by_number_list tasks_get tasks_move tasks_update users_list".split_whitespace().collect::<Vec<_>>();
+    assert_eq!(scope("tasks_by_number_list"), "projects:read");
     actual.sort_unstable();
     expected.sort_unstable();
     assert_eq!(actual, expected);
@@ -227,6 +228,100 @@ db_case!(typed_tools_list_and_calls, SETUP, |db| {
     assert_eq!(call.params["limit"], "20");
     assert_eq!(call.headers["authorization"], "Bearer mcp-token");
 });
+db_case!(
+    lookup_uses_visible_number_and_current_project_access,
+    SETUP,
+    |db| {
+        sqlx::raw_sql(
+        r#"
+        INSERT INTO users(id,login,initial,service_number,"createdAt","updatedAt")
+            VALUES(8,'other','other','008',now(),now());
+        UPDATE projects SET created_by_id=8 WHERE id=8;
+        INSERT INTO boards(id,title,project_id,"createdAt","updatedAt") VALUES(5,'Other',8,now(),now());
+        INSERT INTO board_columns(id,title,board_id,"createdAt","updatedAt") VALUES(6,'Hidden',5,now(),now());
+        INSERT INTO tasks(id,title,task_number,column_id,created_by_id,"createdAt","updatedAt") VALUES
+            (1108,'Different card',12,3,7,now(),now()),(2993,'Exact card',1108,4,7,now(),now()),
+            (2994,'Restricted card',1108,6,8,now(),now());
+        "#,
+    )
+    .execute(db)
+    .await?;
+        let p = Probe::new(db).await?;
+        let lookup = |number: &str| p.call("tasks_by_number_list", json!({"number":number}));
+        let visible = lookup("brd-1108").await?["structuredContent"]["data"].clone();
+        assert_eq!(visible["items"][0]["id"], 2993);
+        assert_eq!(visible["items"][0]["columnTitle"], "Four");
+        assert_eq!(visible["items"][0]["createdByMe"], true);
+        assert_eq!(visible["hasMore"], false);
+        assert_eq!(lookup("1108").await?["structuredContent"]["data"], visible);
+        assert_eq!(
+            lookup("NPR-1108").await?["structuredContent"]["data"],
+            json!({"items":[],"hasMore":false})
+        );
+        for invalid in [
+            "",
+            "0",
+            "-1",
+            "BRD-0",
+            "BRD-2147483648",
+            "invalid-input",
+            "BRD-1%",
+        ] {
+            assert_eq!(lookup(invalid).await?["isError"], true);
+        }
+
+        sqlx::query(r#"INSERT INTO project_members(project_id,user_id,"createdAt","updatedAt") VALUES(8,7,now(),now())"#)
+        .execute(db)
+        .await?;
+        let authorized = lookup("1108").await?["structuredContent"]["data"].clone();
+        assert_eq!(authorized["items"].as_array().unwrap().len(), 2);
+        assert_eq!(authorized["items"][1]["createdByMe"], false);
+        sqlx::query(r#"UPDATE tasks SET "deletedAt"=now() WHERE id=2994"#)
+            .execute(db)
+            .await?;
+        assert_eq!(lookup("1108").await?["structuredContent"]["data"], visible);
+        sqlx::query(r#"UPDATE boards SET "deletedAt"=now() WHERE id=2"#)
+            .execute(db)
+            .await?;
+        assert_eq!(
+            lookup("BRD-1108").await?["structuredContent"]["data"]["items"],
+            json!([])
+        );
+    }
+);
+
+db_case!(
+    lookup_limits_bare_numbers_without_hiding_ambiguity,
+    SETUP,
+    |db| {
+        sqlx::raw_sql(
+            r#"
+        INSERT INTO projects(id,title,prefix,created_by_id,"createdAt","updatedAt")
+            SELECT n,'Project','QA'||chr(n-35),7,now(),now() FROM generate_series(100,120)n;
+        INSERT INTO boards(id,title,project_id,"createdAt","updatedAt")
+            SELECT n,'Board',n,now(),now() FROM generate_series(100,120)n;
+        INSERT INTO board_columns(id,title,board_id,"createdAt","updatedAt")
+            SELECT n,'Column',n,now(),now() FROM generate_series(100,120)n;
+        INSERT INTO tasks(id,title,task_number,column_id,created_by_id,"createdAt","updatedAt")
+            SELECT n,'Task',42,n,7,now(),now() FROM generate_series(100,120)n;
+        "#,
+        )
+        .execute(db)
+        .await?;
+        let p = Probe::new(db).await?;
+        let many = p
+            .call("tasks_by_number_list", json!({"number":"42"}))
+            .await?;
+        let page = &many["structuredContent"]["data"];
+        assert_eq!(page["items"].as_array().unwrap().len(), 20);
+        assert_eq!(page["hasMore"], true);
+        let exact = p
+            .call("tasks_by_number_list", json!({"number":"QAU-42"}))
+            .await?;
+        assert_eq!(exact["structuredContent"]["data"]["items"][0]["id"], 120);
+    }
+);
+
 db_case!(task_attributes_and_current_user_time, SETUP, |db| {
     let p = Probe::new(db).await?;
     let r = p.call("task_attributes_get", json!({"taskId":3})).await?;
