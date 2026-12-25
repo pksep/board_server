@@ -68,6 +68,11 @@ const MIGRATIONS: &[Migration] = &[
         up: include_str!("../migrations/20261123120000-add-task-activity-lookup-index.up.sql"),
         down: "", // Keep the compatible conversion used by live reads.
     },
+    Migration {
+        name: "20261225150000-add-active-task-number-index",
+        up: include_str!("../migrations/20261225150000-add-active-task-number-index.up.sql"),
+        down: include_str!("../migrations/20261225150000-add-active-task-number-index.down.sql"),
+    },
 ];
 
 pub async fn run(url: &str, action: &str, target: Option<&str>) -> Result<()> {
@@ -169,7 +174,9 @@ async fn apply(db: &mut PgConnection, m: &Migration, up: bool) -> Result<()> {
     let activity = m.name == "20261123120000-add-task-activity-lookup-index.js"
         || m.name == "20261125120000-repair-task-activity-lookup-index.js"
         || m.name == "20261207120000-task-activity-postgres15-compat";
-    let concurrent = m.name.starts_with("20261103120000-") || activity;
+    let concurrent = m.name.starts_with("20261103120000-")
+        || m.name == "20261225150000-add-active-task-number-index"
+        || activity;
     if activity {
         // Existing installations may have recorded the original, unsafe build.
         // Run function DDL and concurrent index DDL as separate statements.

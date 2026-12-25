@@ -134,6 +134,41 @@ db_case!(
         );
     }
 );
+db_case!(
+    active_task_number_index_supports_lookup_and_rollback,
+    r#"CREATE TABLE tasks(id int PRIMARY KEY, task_number int, "deletedAt" timestamptz);
+       CREATE TABLE "SequelizeMeta"(name varchar(255) PRIMARY KEY);
+       INSERT INTO tasks SELECT n, n, CASE WHEN n % 2 = 0 THEN now() END
+       FROM generate_series(1, 30000) n;
+       ANALYZE tasks;"#,
+    false,
+    |db| {
+        let m = MIGRATIONS
+            .iter()
+            .find(|m| m.name == "20261225150000-add-active-task-number-index")
+            .unwrap();
+        let mut connection = db.acquire().await?;
+        apply(&mut connection, m, true).await?;
+        let plan: Vec<String> = sqlx::query_scalar(
+            r#"EXPLAIN SELECT id FROM tasks WHERE task_number=1109 AND "deletedAt" IS NULL"#,
+        )
+        .fetch_all(&mut *connection)
+        .await?;
+        assert!(
+            plan.iter()
+                .any(|line| line.contains("tasks_active_number_idx"))
+        );
+
+        apply(&mut connection, m, false).await?;
+        assert!(
+            sqlx::query_scalar::<_, bool>("SELECT to_regclass('tasks_active_number_idx') IS NULL")
+                .fetch_one(&mut *connection)
+                .await?
+        );
+        apply(&mut connection, m, true).await?;
+    }
+);
+
 async fn migration(db: &PgPool, name: &str, up: bool) -> Result<()> {
     let m = MIGRATIONS
         .iter()
