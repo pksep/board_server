@@ -107,19 +107,22 @@ reference_test!(automatic_work_discovery, SETUP, |t| {
             .unwrap()
             .contains(&json!(erp))
     );
-    assert_eq!(
-        queue(t, erp).await?,
-        json!([{"taskId":2,"title":"Root 1","timeNormMinutes":90,"dueDate":"2026-10-04T00:00:00.000Z","startDate":"2026-10-01T00:00:00.000Z","startDateRevision":0}])
-    );
+    // ERP-1125 includes queued tasks with a positive time norm in the default queue.
+    let queued = json!({"taskId":1,"title":"Root 0","timeNormMinutes":30,"dueDate":"2026-10-04T00:00:00.000Z","startDate":"2026-10-01T00:00:00.000Z","startDateRevision":0});
+    let active = json!({"taskId":2,"title":"Root 1","timeNormMinutes":90,"dueDate":"2026-10-04T00:00:00.000Z","startDate":"2026-10-01T00:00:00.000Z","startDateRevision":0});
+    assert_eq!(queue(t, erp).await?, json!([queued, active]));
     assert_eq!(
         t.rpc(
             "board.production-planning.read",
             &json!({"resourceId":erp,"taskIds":[1]})
         )
         .await?["items"],
-        json!([])
+        json!([queued])
     );
     t.sql("UPDATE board_columns SET status='queued' WHERE id=2")
+        .await?;
+    assert_eq!(queue(t, erp).await?, json!([queued, active]));
+    t.sql("UPDATE board_columns SET status='completed' WHERE id IN (1,2)")
         .await?;
     assert_eq!(queue(t, erp).await?, json!([]));
     assert!(
@@ -191,11 +194,21 @@ reference_test!(selected_columns_apply_to_all_production_views, SETUP, |t| {
     );
     t.sql("UPDATE projects SET production_in_progress_column_ids='{}'")
         .await?;
-    assert_eq!(fields(&queue(t, erp).await?, "taskId"), [json!(2)]);
+    assert_eq!(
+        fields(&queue(t, erp).await?, "taskId"),
+        [json!(1), json!(2)]
+    );
     let p = executor(t, OWNER, erp, "").await?;
     assert_eq!(task_ids(&p), [1, 2]);
+    assert_eq!(item(&p, 1)["isProductionInProgress"], true);
+    assert_eq!(item(&p, 2)["isProductionInProgress"], true);
+
+    t.sql("UPDATE board_columns SET status='completed' WHERE id=1")
+        .await?;
+    let p = executor(t, OWNER, erp, "").await?;
     assert_eq!(item(&p, 1)["isProductionInProgress"], false);
     assert_eq!(item(&p, 2)["isProductionInProgress"], true);
+    assert_eq!(fields(&queue(t, erp).await?, "taskId"), [json!(2)]);
 });
 reference_test!(
     executor_column_selection_follows_moves_across_boards,

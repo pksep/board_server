@@ -258,11 +258,20 @@ db_case!(
             lookup("NPR-1108").await?["structuredContent"]["data"],
             json!({"items":[],"hasMore":false})
         );
+        for valid in ["1", "999999999", "BRD-2000000000", "2147483647"] {
+            assert_eq!(
+                lookup(valid).await?["structuredContent"]["data"],
+                json!({"items":[],"hasMore":false})
+            );
+        }
         for invalid in [
             "",
             "0",
             "-1",
             "BRD-0",
+            "BRD-01",
+            "2147483648",
+            "9999999999",
             "BRD-2147483648",
             "invalid-input",
             "BRD-1%",

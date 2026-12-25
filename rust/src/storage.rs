@@ -161,7 +161,22 @@ impl Store {
                             .build(),
                     )
                 }
-                req.send().await.context("create board storage bucket")?;
+                if let Err(error) = req.send().await {
+                    // Another replica may have created our bucket after the initial lookup.
+                    // Do not accept a name collision with another owner or any other 409.
+                    if !error
+                        .as_service_error()
+                        .is_some_and(|cause| cause.is_bucket_already_owned_by_you())
+                    {
+                        return Err(error).context("create board storage bucket");
+                    }
+                    create
+                        .head_bucket()
+                        .bucket(&bucket)
+                        .send()
+                        .await
+                        .context("verify concurrently created board storage bucket")?;
+                }
                 region
             }
             Err(e) => return Err(e).context("read board storage bucket region"),
