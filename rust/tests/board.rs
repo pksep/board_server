@@ -25,6 +25,9 @@ use std::sync::{
 };
 use support::{SECRET, TestDb};
 
+// Keep fresh installs and concurrent upgrades on the same schema revision.
+const EXPECTED_MIGRATIONS: usize = 30;
+
 fn jwt(id: i32) -> Result<String> {
     Ok(jsonwebtoken::encode(
         &Header::default(),
@@ -48,9 +51,9 @@ async fn exercise(f: &TestDb) -> Result<()> {
             .lines()
             .filter(|s| s.starts_with("pending "))
             .count()
-            == 29
+            == EXPECTED_MIGRATIONS
     );
-    ensure!(f.migrate("up")?.lines().count() == 29);
+    ensure!(f.migrate("up")?.lines().count() == EXPECTED_MIGRATIONS);
     ensure!(f.migrate("up")?.is_empty());
     // An older installation may already have these columns from model synchronization.
     sqlx::query(
@@ -59,8 +62,17 @@ async fn exercise(f: &TestDb) -> Result<()> {
     .execute(&f.db)
     .await?;
     ensure!(f.migrate("up")?.lines().count() == 1);
+    let index = || {
+        sqlx::query_scalar::<_, bool>(
+            "SELECT to_regclass('public.tasks_active_number_idx') IS NOT NULL",
+        )
+        .fetch_one(&f.db)
+    };
+    ensure!(index().await?);
     f.migrate("down")?;
+    ensure!(!index().await?);
     ensure!(f.migrate("up")?.lines().count() == 1);
+    ensure!(index().await?);
 
     let revoked = Arc::new(AtomicBool::new(false));
     let state = revoked.clone();
