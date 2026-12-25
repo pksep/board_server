@@ -200,8 +200,15 @@ reference_test!(selected_columns_apply_to_all_production_views, SETUP, |t| {
     );
     let p = executor(t, OWNER, erp, "").await?;
     assert_eq!(task_ids(&p), [1, 2]);
+    assert_eq!(item(&p, 1)["isProductionInProgress"], true);
+    assert_eq!(item(&p, 2)["isProductionInProgress"], true);
+
+    t.sql("UPDATE board_columns SET status='completed' WHERE id=1")
+        .await?;
+    let p = executor(t, OWNER, erp, "").await?;
     assert_eq!(item(&p, 1)["isProductionInProgress"], false);
     assert_eq!(item(&p, 2)["isProductionInProgress"], true);
+    assert_eq!(fields(&queue(t, erp).await?, "taskId"), [json!(2)]);
 });
 reference_test!(
     executor_column_selection_follows_moves_across_boards,
