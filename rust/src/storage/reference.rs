@@ -80,6 +80,66 @@ fn verify_signed(r: &Value, host: &str, key: &str) {
     assert!(params["X-Amz-Credential"].contains("/sep-1/s3/"));
     assert!(!params["X-Amz-Signature"].is_empty());
 }
+
+#[tokio::test]
+async fn concurrent_bucket_creation_requires_ownership_and_read_access() {
+    for (code, readable, allowed) in [
+        ("BucketAlreadyOwnedByYou", true, true),
+        ("BucketAlreadyOwnedByYou", false, false),
+        ("BucketAlreadyExists", true, false),
+    ] {
+        let methods = Arc::new(Mutex::new(Vec::new()));
+        let recorded = methods.clone();
+        let mock = Router::new().fallback(move |request: Request| {
+            let method = request.method().as_str().to_owned();
+            let policy = request
+                .uri()
+                .query()
+                .is_some_and(|query| query.contains("policy"));
+            recorded.lock().unwrap().push(method.clone());
+            async move {
+                let (status, body) = match method.as_str() {
+                    "GET" => (
+                        StatusCode::NOT_FOUND,
+                        "<Error><Code>NoSuchBucket</Code></Error>".into(),
+                    ),
+                    "PUT" if !policy => (
+                        StatusCode::CONFLICT,
+                        format!("<Error><Code>{code}</Code></Error>"),
+                    ),
+                    "HEAD" if !readable => (StatusCode::FORBIDDEN, String::new()),
+                    _ => (StatusCode::OK, String::new()),
+                };
+
+                (status, [("content-type", "application/xml")], body)
+            }
+        });
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}", listener.local_addr().unwrap());
+        let server = tokio::spawn(async move { axum::serve(listener, mock).await.unwrap() });
+        let result = Store::connect(
+            Endpoints {
+                bucket: "board-test".into(),
+                internal_url: url.clone(),
+                public_url: url,
+                local_url: None,
+                offline: vec![],
+            },
+            Credentials::new("test", "local", None, None, "fixture"),
+            true,
+        )
+        .await;
+        server.abort();
+        assert_eq!(result.is_ok(), allowed);
+        let expected = match (code, readable) {
+            ("BucketAlreadyOwnedByYou", true) => vec!["GET", "PUT", "HEAD", "PUT"],
+            ("BucketAlreadyOwnedByYou", false) => vec!["GET", "PUT", "HEAD"],
+            _ => vec!["GET", "PUT"],
+        };
+        assert_eq!(*methods.lock().unwrap(), expected);
+    }
+}
+
 #[tokio::test]
 async fn public_mp4_same_bucket_and_region() {
     let f = Fixture::new().await;
