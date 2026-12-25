@@ -211,7 +211,7 @@ async fn query_work(db: &PgPool, work: Work) -> Result<WorkRead, sqlx::Error> {
         AND (request.from_executor_list OR t.time_norm_minutes>0)
         AND CASE
             WHEN p.show_in_production AND cardinality(p.production_in_progress_column_ids)>0 THEN c.id=ANY(p.production_in_progress_column_ids)
-            ELSE request.from_executor_list OR c.status IS NOT DISTINCT FROM 'in_progress' END
+            ELSE request.from_executor_list OR c.status IN ('queued', 'in_progress') END
         AND ($2 OR t.id=ANY($3)) ORDER BY t.id"#)
         .bind(work.resource_id.to_string()).bind(work.include_assigned.unwrap_or(false)).bind(&work.task_ids)
         .bind(all).bind(listed).fetch_all(&mut *tx).await?;

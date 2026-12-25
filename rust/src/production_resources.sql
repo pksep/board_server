@@ -14,5 +14,5 @@ WHERE task."deletedAt" IS NULL AND col."deletedAt" IS NULL
            THEN executor.erp_id::bigint <= 2147483647 ELSE false END
   AND CASE WHEN project.show_in_production AND cardinality(project.production_in_progress_column_ids) > 0
            THEN col.id = ANY(project.production_in_progress_column_ids)
-           ELSE col.status IS NOT DISTINCT FROM 'in_progress' END
+           ELSE col.status IN ('queued', 'in_progress') END
 ORDER BY resource_id
